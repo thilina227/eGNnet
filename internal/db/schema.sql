@@ -500,11 +500,16 @@ CREATE TABLE IF NOT EXISTS issue_report (
 );
 CREATE INDEX IF NOT EXISTS ix_issue_time ON issue_report(created_at);
 
--- Office inventory: a stock register (inventory_item) with a movement
--- history (inventory_txn). Division-scoped, like households.
+-- Office inventory. Division-scoped, like households. Two kinds of item:
+--   consumable: a counted stock (paper, banners, bulbs). quantity is a running
+--               balance that only changes through inventory_txn movements.
+--   asset:      a fixed asset (cupboard, meeting table, computer). Each physical
+--               unit is a row in inventory_asset with its own tag, condition,
+--               location and history; quantity = units not yet disposed.
 CREATE TABLE IF NOT EXISTS inventory_item (
   id             TEXT PRIMARY KEY,
   gn_division_id TEXT NOT NULL REFERENCES gn_division(id),
+  item_kind      TEXT NOT NULL DEFAULT 'consumable', -- consumable | asset
   name           TEXT NOT NULL,
   category       TEXT,
   unit           TEXT,                      -- pcs, box, kg, ...
@@ -530,6 +535,44 @@ CREATE TABLE IF NOT EXISTS inventory_txn (
   created_at     TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS ix_invtxn_item ON inventory_txn(item_id, created_at);
+
+-- One row per physical unit of an asset-kind inventory_item.
+CREATE TABLE IF NOT EXISTS inventory_asset (
+  id             TEXT PRIMARY KEY,
+  item_id        TEXT NOT NULL REFERENCES inventory_item(id),
+  gn_division_id TEXT NOT NULL REFERENCES gn_division(id),
+  asset_tag      TEXT NOT NULL,             -- office asset / register number
+  serial_no      TEXT,
+  description    TEXT,                      -- brand, model, colour, size
+  location       TEXT,                      -- room / where kept
+  condition      TEXT NOT NULL DEFAULT 'good',   -- good | fair | needs_repair | unusable
+  status         TEXT NOT NULL DEFAULT 'in_use', -- in_use | in_store | lent | disposed
+  acquired_date  TEXT,
+  source         TEXT,                      -- purchased | ds_office | donated | other
+  value          REAL,                      -- purchase cost / value (LKR)
+  disposed_date  TEXT,
+  disposal_note  TEXT,
+  notes          TEXT,
+  created_at     TEXT NOT NULL,
+  updated_at     TEXT NOT NULL,
+  deleted_at     TEXT                       -- only for data-entry mistakes; real removals are status=disposed
+);
+CREATE INDEX IF NOT EXISTS ix_invasset_item ON inventory_asset(item_id, deleted_at);
+CREATE INDEX IF NOT EXISTS ix_invasset_tag ON inventory_asset(gn_division_id, asset_tag);
+
+-- Life history of an asset unit: acquired, moved, condition, repaired, lent,
+-- returned, disposed, note.
+CREATE TABLE IF NOT EXISTS inventory_asset_event (
+  id             TEXT PRIMARY KEY,
+  asset_id       TEXT NOT NULL REFERENCES inventory_asset(id),
+  event_type     TEXT NOT NULL,
+  event_date     TEXT NOT NULL,
+  detail         TEXT,                      -- e.g. "Good → Needs repair", "Room 1 → Store"
+  note           TEXT,
+  user_id        TEXT,
+  created_at     TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_invasset_evt ON inventory_asset_event(asset_id, event_date);
 
 -- Work diary / day-book: the officer's dated log of office work.
 -- Division-scoped; records the author (user) but no citizen PII by design.

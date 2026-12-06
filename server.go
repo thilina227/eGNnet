@@ -86,6 +86,12 @@ func (s *Server) routes() http.Handler {
 	mux.Handle("DELETE /api/inventory/{id}", s.auth(s.handleInventoryDelete))
 	mux.Handle("GET /api/inventory/{id}/txns", s.auth(s.handleInventoryTxns))
 	mux.Handle("POST /api/inventory/{id}/txns", s.auth(s.handleInventoryTxnCreate))
+	mux.Handle("GET /api/inventory/{id}/units", s.auth(s.handleAssetUnitList))
+	mux.Handle("POST /api/inventory/{id}/units", s.auth(s.handleAssetUnitCreate))
+	mux.Handle("PUT /api/inventory-units/{uid}", s.auth(s.handleAssetUnitUpdate))
+	mux.Handle("DELETE /api/inventory-units/{uid}", s.auth(s.handleAssetUnitDelete))
+	mux.Handle("GET /api/inventory-units/{uid}/events", s.auth(s.handleAssetEvents))
+	mux.Handle("POST /api/inventory-units/{uid}/events", s.auth(s.handleAssetEventCreate))
 
 	// --- work diary / day-book (division-scoped) ---
 	mux.Handle("GET /api/diary", s.auth(s.handleDiaryList))
