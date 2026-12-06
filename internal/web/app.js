@@ -307,38 +307,231 @@ async function renderDashboard() {
   if (sw) sw.onclick = () => renderWorkspacePicker();
 }
 
-// ---------- households list ----------
+// ---------- households list + criteria filter ----------
+// The list is driven by a filter spec (target households|people, quick search,
+// criteria). The server builds SQL from a fixed field registry and scopes every
+// query to the active GN division; the same spec drives the CSV / PDF exports.
+const filterState = { target: "households", match: "all", q: "", criteria: [] };
+let filterMeta = null; // { fields, villages, programs }
+
+async function loadFilterMeta() {
+  const [meta, progs] = await Promise.all([
+    api("GET", "/api/filter/fields"),
+    api("GET", "/api/welfare-programs").catch(() => []),
+  ]);
+  meta.programs = (progs || []).map(p => ({ code: p.id, name: p["name_" + state.lang] || p.name_en }));
+  filterMeta = meta;
+}
+function filterField(key) { return (filterMeta.fields || []).find(f => f.key === key); }
+function fieldOptions(f) { return f.category === "welfare_program" ? filterMeta.programs : (state.lookups[f.category] || []); }
+function opLabel(f, op) {
+  if (f.kind === "set") return t(op === "in" ? "op_has_any" : "op_has_none");
+  return t("op_" + op);
+}
+function specForRequest() {
+  return {
+    target: filterState.target, match: filterState.match, q: filterState.q,
+    criteria: filterState.criteria.filter(c => c.field),
+  };
+}
+
 async function renderHouseholds() {
   const view = document.getElementById("view");
+  view.innerHTML = `<p class="muted">${esc(t("loading"))}</p>`;
+  try { await loadFilterMeta(); } catch (e) { view.innerHTML = `<div class="err">${esc(e.message)}</div>`; return; }
+  const saved = await api("GET", "/api/saved-filters").catch(() => []);
   view.innerHTML = `
     <div class="toolbar">
-      <div class="field grow"><label>${esc(t("search"))}</label><input id="q" placeholder="${esc(t("search_ph"))}"></div>
-      <div class="field"><label>${esc(t("village"))}</label><input id="qvillage"></div>
+      <div class="seg" role="tablist">
+        <button class="${filterState.target === "households" ? "on" : ""}" data-target="households">${esc(t("households"))}</button>
+        <button class="${filterState.target === "people" ? "on" : ""}" data-target="people">${esc(t("people"))}</button>
+      </div>
+      <div class="field grow"><input id="q" placeholder="${esc(t("search_ph"))}" value="${esc(filterState.q)}"></div>
       <button class="btn sec" id="qgo">${esc(t("search"))}</button>
       <div class="spacer"></div>
       <button class="btn" id="newhh">+ ${esc(t("new_household"))}</button>
     </div>
+    <div class="card filter-card">
+      <div class="section-sub"><h3 style="margin:0">${esc(t("filter_title"))}</h3>
+        <select id="savedSel" class="auto">
+          <option value="">${esc(t("saved_filters"))}${saved.length ? ` (${saved.length})` : ""}</option>
+          ${saved.map(s => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join("")}
+        </select>
+        <button class="btn danger sm" id="savedDel" title="${esc(t("delete"))}" style="display:none">${esc(t("delete"))}</button>
+      </div>
+      <p class="muted" style="margin:.2rem 0 .7rem">${esc(t("filter_help"))}</p>
+      <div id="critRows"></div>
+      <datalist id="villageList">${(filterMeta.villages || []).map(v => `<option value="${esc(v)}">`).join("")}</datalist>
+      <div class="filter-actions">
+        <button class="btn sec sm" id="addCrit">+ ${esc(t("add_condition"))}</button>
+        <select id="matchSel" class="auto">
+          <option value="all" ${filterState.match === "all" ? "selected" : ""}>${esc(t("match_all"))}</option>
+          <option value="any" ${filterState.match === "any" ? "selected" : ""}>${esc(t("match_any"))}</option>
+        </select>
+        <span class="spacer"></span>
+        <button class="btn sec sm" id="clearCrit">${esc(t("clear_filter"))}</button>
+        <button class="btn sec sm" id="saveCrit">${esc(t("save_filter"))}</button>
+        <button class="btn sm" id="applyCrit">${esc(t("apply_filter"))}</button>
+      </div>
+    </div>
+    <div class="result-bar">
+      <strong id="resCount"></strong><span class="muted" id="resNote"></span>
+      <span class="spacer"></span>
+      <button class="btn sec sm" id="expCsv">${esc(t("export_csv"))}</button>
+      <button class="btn sec sm" id="expPdf">${esc(t("export_pdf"))}</button>
+    </div>
     <div id="hhlist"><p class="muted">${esc(t("loading"))}</p></div>`;
 
+  const rowsBox = view.querySelector("#critRows");
+  const drawRows = () => {
+    rowsBox.innerHTML = filterState.criteria.map((c, i) => critRowHTML(c, i)).join("");
+    rowsBox.querySelectorAll(".crit-row").forEach(row => wireCritRow(row, drawRows));
+  };
+  drawRows();
+
   const load = async () => {
-    const params = new URLSearchParams();
-    if (val("#q")) params.set("q", val("#q"));
-    if (val("#qvillage")) params.set("village", val("#qvillage"));
-    const rows = await api("GET", "/api/households?" + params.toString());
+    filterState.q = val("#q");
     const box = document.getElementById("hhlist");
-    if (!rows.length) { box.innerHTML = `<div class="card"><div class="empty">${esc(t("no_results"))}</div></div>`; return; }
-    box.innerHTML = `<table><thead><tr>
-        <th>${esc(t("head_name"))}</th><th>${esc(t("household_number"))}</th><th>${esc(t("village"))}</th>
-        <th>${esc(t("phone_mobile"))}</th><th>${esc(t("member_count"))}</th></tr></thead>
-      <tbody>${rows.map(r => `<tr data-id="${esc(r.id)}">
-        <td>${esc(r.head_name) || "—"}</td><td>${esc(r.household_number) || "—"}</td><td>${esc(r.village) || "—"}</td>
-        <td>${esc(r.phone_mobile) || "—"}</td><td><span class="pill">${r.member_count}</span></td></tr>`).join("")}</tbody></table>`;
+    let res;
+    try { res = await api("POST", "/api/filter?lang=" + state.lang, specForRequest()); }
+    catch (e) { box.innerHTML = `<div class="err">${esc(e.message)}</div>`; return; }
+    const unit = res.target === "people" ? t("people") : t("households");
+    view.querySelector("#resCount").textContent = `${t("results")}: ${res.total} ${unit.toLowerCase()}`;
+    view.querySelector("#resNote").textContent = res.total > res.shown
+      ? " · " + t("showing_first").replace("{n}", res.shown).replace("{total}", res.total) : "";
+    if (!res.rows.length) {
+      const msg = filterState.criteria.length || filterState.q ? t("no_matches") : t("no_results");
+      box.innerHTML = `<div class="card"><div class="empty">${esc(msg)}</div></div>`; return;
+    }
+    box.innerHTML = `<div class="table-wrap"><table><thead><tr>${res.columns.map(c => `<th>${esc(c.label)}</th>`).join("")}</tr></thead>
+      <tbody>${res.rows.map((r, i) => `<tr data-id="${esc(res.household_ids[i])}">${r.map((v, j) =>
+        `<td>${res.columns[j].key === "member_count" ? `<span class="pill">${esc(v)}</span>` : (esc(v) || "—")}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
     box.querySelectorAll("tr[data-id]").forEach(tr => tr.onclick = () => { state.view = { name: "household", id: tr.dataset.id }; renderCurrent(); });
   };
-  root.querySelector("#qgo").onclick = load;
-  root.querySelector("#q").addEventListener("keydown", e => { if (e.key === "Enter") load(); });
-  root.querySelector("#newhh").onclick = () => { state.view = { name: "household", id: null }; renderCurrent(); };
+
+  view.querySelectorAll(".seg button").forEach(b => b.onclick = () => {
+    filterState.target = b.dataset.target;
+    view.querySelectorAll(".seg button").forEach(x => x.classList.toggle("on", x === b));
+    load();
+  });
+  view.querySelector("#qgo").onclick = load;
+  view.querySelector("#q").addEventListener("keydown", e => { if (e.key === "Enter") load(); });
+  view.querySelector("#newhh").onclick = () => { state.view = { name: "household", id: null }; renderCurrent(); };
+  view.querySelector("#addCrit").onclick = () => { filterState.criteria.push({ field: "", op: "", value: "", value2: "", values: [] }); drawRows(); };
+  view.querySelector("#matchSel").onchange = e => { filterState.match = e.target.value; };
+  view.querySelector("#applyCrit").onclick = load;
+  view.querySelector("#clearCrit").onclick = () => {
+    filterState.criteria = []; filterState.q = ""; filterState.match = "all";
+    view.querySelector("#q").value = ""; view.querySelector("#matchSel").value = "all"; view.querySelector("#savedSel").value = "";
+    view.querySelector("#savedDel").style.display = "none";
+    drawRows(); load();
+  };
+
+  // saved filters
+  const savedSel = view.querySelector("#savedSel"), savedDel = view.querySelector("#savedDel");
+  savedSel.onchange = () => {
+    const s = saved.find(x => x.id === savedSel.value);
+    savedDel.style.display = s ? "" : "none";
+    if (!s) return;
+    let spec = {};
+    try { spec = JSON.parse(s.spec); } catch (e) {}
+    filterState.target = spec.target === "people" ? "people" : "households";
+    filterState.match = spec.match === "any" ? "any" : "all";
+    filterState.q = spec.q || "";
+    filterState.criteria = (spec.criteria || []).map(c => ({ field: c.field, op: c.op, value: c.value || "", value2: c.value2 || "", values: c.values || [] }));
+    view.querySelector("#q").value = filterState.q;
+    view.querySelector("#matchSel").value = filterState.match;
+    view.querySelectorAll(".seg button").forEach(x => x.classList.toggle("on", x.dataset.target === filterState.target));
+    drawRows(); load();
+  };
+  savedDel.onclick = async () => {
+    if (!savedSel.value || !confirm(t("delete_saved_filter"))) return;
+    try { await api("DELETE", "/api/saved-filters/" + savedSel.value); renderHouseholds(); } catch (e) { toast(e.message); }
+  };
+  view.querySelector("#saveCrit").onclick = async () => {
+    const cur = saved.find(x => x.id === savedSel.value);
+    const name = (prompt(t("filter_name_prompt"), cur ? cur.name : "") || "").trim();
+    if (!name) return;
+    filterState.q = val("#q");
+    try { await api("POST", "/api/saved-filters", { name, spec: specForRequest() }); toast(t("filter_saved")); renderHouseholds(); }
+    catch (e) { toast(e.message); }
+  };
+
+  // exports use the exact same spec as the list on screen
+  const exportURL = (path, extra) => {
+    filterState.q = val("#q");
+    return path + "?lang=" + encodeURIComponent(state.lang) + (extra || "") + "&spec=" + encodeURIComponent(JSON.stringify(specForRequest()));
+  };
+  view.querySelector("#expCsv").onclick = () => {
+    const a = document.createElement("a");
+    a.href = exportURL("/export/filter.csv"); a.download = "";
+    document.body.appendChild(a); a.click(); a.remove();
+  };
+  view.querySelector("#expPdf").onclick = () => window.open(exportURL("/report/filter", "&print=1"), "_blank", "noopener");
+
   load();
+}
+
+// close an open multi-select when clicking anywhere else
+document.addEventListener("click", e => {
+  document.querySelectorAll("details.multi[open]").forEach(d => { if (!d.contains(e.target)) d.removeAttribute("open"); });
+});
+
+function critRowHTML(c, i) {
+  const fields = filterMeta.fields || [];
+  const group = (lvl, label) => `<optgroup label="${esc(label)}">${fields.filter(f => f.level === lvl).map(f =>
+    `<option value="${esc(f.key)}" ${f.key === c.field ? "selected" : ""}>${esc(t(f.label))}</option>`).join("")}</optgroup>`;
+  const f = filterField(c.field);
+  let opSel = "", valHTML = "";
+  if (f) {
+    if (!f.ops.includes(c.op)) c.op = f.ops[0];
+    opSel = `<select class="c-op">${f.ops.map(o => `<option value="${o}" ${o === c.op ? "selected" : ""}>${esc(opLabel(f, o))}</option>`).join("")}</select>`;
+    valHTML = critValueHTML(f, c);
+  }
+  return `<div class="crit-row" data-i="${i}">
+    <select class="c-field"><option value="">${esc(t("choose_field"))}</option>${group("person", t("person_fields"))}${group("hh", t("household_fields"))}</select>
+    ${opSel}<div class="c-val">${valHTML}</div>
+    <button class="btn danger sm c-del" title="${esc(t("delete"))}">✕</button></div>`;
+}
+
+function critValueHTML(f, c) {
+  const op = c.op;
+  if (["empty", "not_empty", "yes", "no"].includes(op)) return "";
+  if (f.kind === "text") {
+    return `<input class="c-v1" value="${esc(c.value)}" ${f.key === "village" ? 'list="villageList"' : ""}>`;
+  }
+  if (f.kind === "number") {
+    const one = n => `<input type="number" min="0" class="c-v${n}" value="${esc(n === 1 ? c.value : c.value2)}">`;
+    return op === "between" ? `${one(1)}<span class="muted">${esc(t("and"))}</span>${one(2)}` : one(1);
+  }
+  const opts = fieldOptions(f);
+  if (op === "in" || op === "not_in") {
+    const chosen = new Set(c.values || []);
+    const summary = opts.filter(o => chosen.has(o.code)).map(o => o.name).join(", ") || t("select_values");
+    return `<details class="multi"><summary>${esc(summary)}</summary><div class="multi-list">${opts.map(o =>
+      `<label><input type="checkbox" value="${esc(o.code)}" ${chosen.has(o.code) ? "checked" : ""}> ${esc(o.name)}</label>`).join("")}</div></details>`;
+  }
+  // ordinal single-value comparisons (income bracket / education)
+  const sel = (n, v) => `<select class="c-v${n}"><option value=""></option>${opts.map(o =>
+    `<option value="${esc(o.code)}" ${o.code === v ? "selected" : ""}>${esc(o.name)}</option>`).join("")}</select>`;
+  return op === "between" ? `${sel(1, c.value)}<span class="muted">${esc(t("and"))}</span>${sel(2, c.value2)}` : sel(1, c.value);
+}
+
+function wireCritRow(row, redraw) {
+  const c = filterState.criteria[Number(row.dataset.i)];
+  row.querySelector(".c-field").onchange = e => { c.field = e.target.value; c.op = ""; c.value = ""; c.value2 = ""; c.values = []; redraw(); };
+  const op = row.querySelector(".c-op");
+  if (op) op.onchange = e => { c.op = e.target.value; redraw(); };
+  const v1 = row.querySelector(".c-v1"), v2 = row.querySelector(".c-v2");
+  if (v1) v1.oninput = v1.onchange = e => { c.value = e.target.value; };
+  if (v2) v2.oninput = v2.onchange = e => { c.value2 = e.target.value; };
+  const multi = row.querySelector(".multi");
+  if (multi) multi.querySelectorAll("input").forEach(cb => cb.onchange = () => {
+    c.values = Array.from(multi.querySelectorAll("input:checked")).map(x => x.value);
+    const names = Array.from(multi.querySelectorAll("input:checked")).map(x => x.parentElement.textContent.trim());
+    multi.querySelector("summary").textContent = names.join(", ") || t("select_values");
+  });
+  row.querySelector(".c-del").onclick = () => { filterState.criteria.splice(Number(row.dataset.i), 1); redraw(); };
 }
 
 // ---------- household detail / edit ----------

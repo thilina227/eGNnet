@@ -567,3 +567,15 @@ CREATE TABLE IF NOT EXISTS work_transfer (
   deleted_at     TEXT
 );
 CREATE INDEX IF NOT EXISTS ix_transfer_div ON work_transfer(gn_division_id, transfer_date);
+
+-- ---------- Saved criteria filters (per user) ----------
+CREATE TABLE IF NOT EXISTS saved_filter (
+  id         TEXT PRIMARY KEY,
+  user_id    TEXT NOT NULL REFERENCES app_user(id),
+  name       TEXT NOT NULL,
+  spec       TEXT NOT NULL,        -- JSON filterSpec (target, match, q, criteria)
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  deleted_at TEXT
+);
+CREATE INDEX IF NOT EXISTS ix_saved_filter_user ON saved_filter(user_id);
