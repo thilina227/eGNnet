@@ -37,7 +37,7 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
-          go-version: '1.24'
+          go-version-file: go.mod
           cache: true
 
       - name: Vet
@@ -64,8 +64,14 @@ jobs:
           build() {
             goos="$1"; goarch="$2"; out="$3"
             echo "Building $out ($goos/$goarch)"
+            extra=""
+            if [ "$goos" = "windows" ]; then
+              # Icon, DPI manifest + file version; GUI subsystem (app window, no console).
+              go run ./tools/genwinres -version "$VERSION"
+              extra="-H=windowsgui"
+            fi
             GOOS="$goos" GOARCH="$goarch" go build -trimpath \
-              -ldflags "-s -w -X main.appEnv=${APP_ENV} -X main.version=${VERSION} -X main.commit=${COMMIT}" \
+              -ldflags "-s -w ${extra} -X main.appEnv=${APP_ENV} -X main.version=${VERSION} -X main.commit=${COMMIT}" \
               -o "dist/$out" .
           }
           build windows amd64 eGNnet.exe
@@ -79,7 +85,7 @@ jobs:
             printf '%s\n\n' "⚠️ **Pre-release / preview build** — not production-ready. Built from \`dev\` @ \`${{ steps.ver.outputs.commit }}\` (env=dev)."
             printf '%s\n\n' "This rolling release is overwritten on every push to \`dev\`. For stable builds, use the latest versioned production release."
             printf '%s\n' "**Downloads**"
-            printf '%s\n' "- \`eGNnet.exe\` — Windows (amd64)"
+            printf '%s\n' "- \`eGNnet.exe\` — Windows 10/11 (amd64), opens in its own app window"
             printf '%s\n' "- \`egnnet-linux-amd64\` — Linux / Ubuntu (amd64)"
             printf '%s\n\n' "- \`SHA256SUMS.txt\` — checksums"
             printf '%s\n' "Each binary self-reports its build at \`GET /api/version\` (channel=dev, commit=\`${{ steps.ver.outputs.commit }}\`)."
