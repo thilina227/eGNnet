@@ -115,6 +115,15 @@ func (s *Server) routes() http.Handler {
 	mux.Handle("POST /api/admin/logs/sweep", s.auth(s.handleLogSweep))
 	mux.Handle("GET /api/admin/logs/export", s.auth(s.handleLogExport))
 
+	// --- criteria filter + exports (households / people) ---
+	mux.Handle("GET /api/filter/fields", s.auth(s.handleFilterFields))
+	mux.Handle("POST /api/filter", s.auth(s.handleFilterRun))
+	mux.Handle("GET /export/filter.csv", s.auth(s.handleFilterCSV))
+	mux.Handle("GET /report/filter", s.auth(s.handleFilterReport))
+	mux.Handle("GET /api/saved-filters", s.auth(s.handleSavedFilterList))
+	mux.Handle("POST /api/saved-filters", s.auth(s.handleSavedFilterSave))
+	mux.Handle("DELETE /api/saved-filters/{id}", s.auth(s.handleSavedFilterDelete))
+
 	// --- printable reports (server-rendered HTML; print / save as PDF) ---
 	mux.Handle("GET /report/household/{id}", s.auth(s.handleHouseholdReport))
 	mux.Handle("GET /report/division/{id}", s.auth(s.handleDivisionReport))
