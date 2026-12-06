@@ -106,7 +106,7 @@ func (s *Server) handleGNDivisions(w http.ResponseWriter, r *http.Request) {
 // GET /api/my-divisions — the current user's assigned divisions (with names).
 func (s *Server) handleMyDivisions(w http.ResponseWriter, r *http.Request) {
 	sess := sessionFrom(r)
-	rows, _ := s.db.queryMaps(`SELECT g.id,g.gn_code,g.name_en,g.name_si,g.name_ta, d.name_en AS ds_name
+	rows, _ := s.db.queryMaps(`SELECT g.id,g.gn_code,g.name_en,g.name_si,g.name_ta, d.name_en AS ds_name, d.name_si AS ds_name_si, d.name_ta AS ds_name_ta
 		FROM officer_assignment a
 		JOIN app_user u ON u.officer_id=a.officer_id
 		JOIN gn_division g ON g.id=a.gn_division_id

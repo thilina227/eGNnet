@@ -83,6 +83,7 @@ async function enterApp() {
 
 // the active division's display object / label
 function activeDiv() { return state.myDivisions.find(d => d.id === state.activeDivision) || null; }
+function dsLabel(d) { return (d && (d["ds_name_" + state.lang] || d.ds_name)) || ""; }
 function divLabel(d) { return d ? (d.gn_code ? d.gn_code + " · " : "") + (d["name_" + state.lang] || d.name_en) : ""; }
 
 async function setActiveDivision(id) {
@@ -103,14 +104,49 @@ function renderWorkspacePicker() {
       ${state.myDivisions.map(d => `<button class="ws-item ${d.id === state.activeDivision ? "active" : ""}" data-id="${esc(d.id)}">
         <span class="ws-code">${esc(d.gn_code || "")}</span>
         <span class="ws-name">${esc(d["name_" + state.lang] || d.name_en)}</span>
-        <small>${esc(d.ds_name || "")}</small></button>`).join("")}
+        <small>${esc(dsLabel(d))}</small></button>`).join("")}
     </div>
-    <div class="row-actions"><button class="btn sec sm" id="ws_logout">${esc(t("logout"))}</button></div>
+    <div class="row-actions">
+      <button class="btn sec sm" id="ws_add">+ ${esc(t("add_division"))}</button>
+      <span class="spacer"></span>
+      ${state.activeDivision ? `<button class="btn sec sm" id="ws_back">${esc(t("cancel"))}</button>` : ""}
+      <button class="btn sec sm" id="ws_logout">${esc(t("logout"))}</button></div>
   </div></div>`;
+  root.querySelector("#ws_add").onclick = () => addDivisionModal();
+  const back = root.querySelector("#ws_back");
+  if (back) back.onclick = () => renderApp();
   root.querySelectorAll(".ws-item").forEach(b => b.onclick = async () => {
     try { await setActiveDivision(b.dataset.id); } catch (e) { toast(e.message); }
   });
   root.querySelector("#ws_logout").onclick = async () => { await api("POST", "/api/logout"); location.reload(); };
+}
+
+// ---------- division cascade (province → district → DS → GN) ----------
+// Shared by the setup wizard and the "Add division" dialog. `p` is the id
+// prefix for the four selects (e.g. "s" → #s_prov, #s_dist, #s_ds, #s_gn).
+function divisionCascadeHTML(p) {
+  return `<div class="grid g4">
+      <div class="field"><label>${esc(t("province"))}</label><select id="${p}_prov"></select></div>
+      <div class="field"><label>${esc(t("district"))}</label><select id="${p}_dist"></select></div>
+      <div class="field"><label>${esc(t("ds_division"))}</label><select id="${p}_ds"></select></div>
+      <div class="field"><label>${esc(t("gn_division"))}</label><select id="${p}_gn"></select></div>
+    </div>`;
+}
+// wires the cascade inside `scope` and returns the GN <select>
+function wireDivisionCascade(scope, p) {
+  const prov = scope.querySelector(`#${p}_prov`), dist = scope.querySelector(`#${p}_dist`),
+        ds = scope.querySelector(`#${p}_ds`), gn = scope.querySelector(`#${p}_gn`);
+  const nameOf = o => o["name_" + state.lang] || o.name_en;
+  const fill = (sel, rows, ph, labelFn) => { sel.innerHTML = `<option value="">${esc(ph)}</option>` +
+    rows.map(r => `<option value="${esc(r.id)}">${esc(labelFn(r))}</option>`).join(""); };
+  api("GET", "/api/provinces").then(rows => fill(prov, rows, t("province"), nameOf));
+  prov.onchange = async () => { dist.innerHTML = ds.innerHTML = gn.innerHTML = "";
+    if (prov.value) fill(dist, await api("GET", "/api/districts?province=" + prov.value), t("district"), nameOf); };
+  dist.onchange = async () => { ds.innerHTML = gn.innerHTML = "";
+    if (dist.value) fill(ds, await api("GET", "/api/ds-divisions?district=" + dist.value), t("ds_division"), nameOf); };
+  ds.onchange = async () => { gn.innerHTML = "";
+    if (ds.value) fill(gn, await api("GET", "/api/gn-divisions?ds=" + ds.value), t("gn_division"), r => (r.gn_code ? r.gn_code + " · " : "") + nameOf(r)); };
+  return gn;
 }
 
 // ---------- setup wizard ----------
@@ -132,12 +168,7 @@ function renderSetup() {
     </div>
     <h3 style="color:var(--accent)">${esc(t("select_divisions"))}</h3>
     <p class="muted">${esc(t("select_divisions_help"))}</p>
-    <div class="grid g4">
-      <div class="field"><label>${esc(t("province"))}</label><select id="s_prov"></select></div>
-      <div class="field"><label>${esc(t("district"))}</label><select id="s_dist"></select></div>
-      <div class="field"><label>${esc(t("ds_division"))}</label><select id="s_ds"></select></div>
-      <div class="field"><label>${esc(t("gn_division"))}</label><select id="s_gn"></select></div>
-    </div>
+    ${divisionCascadeHTML("s")}
     <button class="btn sec sm" id="s_add">+ ${esc(t("add_division"))}</button>
     <div class="chips" id="s_chips"></div>
     <h3 style="color:var(--accent)">${esc(t("login_credentials"))}</h3>
@@ -149,19 +180,7 @@ function renderSetup() {
   </div></div>`;
 
   const chosen = []; // {id,label}
-  const prov = root.querySelector("#s_prov"), dist = root.querySelector("#s_dist"),
-        ds = root.querySelector("#s_ds"), gn = root.querySelector("#s_gn");
-  const nameOf = o => o["name_" + state.lang] || o.name_en;
-  const fill = (sel, rows, ph, labelFn) => { sel.innerHTML = `<option value="">${esc(ph)}</option>` +
-    rows.map(r => `<option value="${esc(r.id)}">${esc(labelFn(r))}</option>`).join(""); };
-
-  api("GET", "/api/provinces").then(rows => fill(prov, rows, t("province"), nameOf));
-  prov.onchange = async () => { dist.innerHTML = ds.innerHTML = gn.innerHTML = "";
-    if (prov.value) fill(dist, await api("GET", "/api/districts?province=" + prov.value), t("district"), nameOf); };
-  dist.onchange = async () => { ds.innerHTML = gn.innerHTML = "";
-    if (dist.value) fill(ds, await api("GET", "/api/ds-divisions?district=" + dist.value), t("ds_division"), nameOf); };
-  ds.onchange = async () => { gn.innerHTML = "";
-    if (ds.value) fill(gn, await api("GET", "/api/gn-divisions?ds=" + ds.value), t("gn_division"), r => (r.gn_code ? r.gn_code + " · " : "") + nameOf(r)); };
+  const gn = wireDivisionCascade(root, "s");
 
   const renderChips = () => {
     root.querySelector("#s_chips").innerHTML = chosen.map((c, i) =>
@@ -223,9 +242,9 @@ function renderApp() {
     <nav class="main">${nav.map(([k, l]) => `<a href="#" data-nav="${k}" class="${state.view.name === k ? "active" : ""}">${esc(l)}</a>`).join("")}</nav>
     <div class="spacer"></div>
     <div class="header-tools">
-      <button class="ws-chip ${state.myDivisions.length > 1 ? "switchable" : ""}" id="wsSwitch" title="${esc(t("switch_division"))}">
+      <button class="ws-chip switchable" id="wsSwitch" title="${esc(t("switch_division"))}">
         <span class="ws-chip-label">${esc(t("division"))}</span>
-        <span class="ws-chip-val">${esc(divLabel(activeDiv()))}</span>${state.myDivisions.length > 1 ? ' <span class="ws-chip-caret">▾</span>' : ""}</button>
+        <span class="ws-chip-val">${esc(divLabel(activeDiv()))}</span> <span class="ws-chip-caret">▾</span></button>
       <select id="langSel" title="${esc(t("language"))}">
         <option value="en" ${state.lang === "en" ? "selected" : ""}>EN</option>
         <option value="si" ${state.lang === "si" ? "selected" : ""}>සි</option>
@@ -241,7 +260,7 @@ function renderApp() {
   root.querySelectorAll("[data-nav]").forEach(a => a.onclick = e => { e.preventDefault(); state.view = { name: a.dataset.nav }; renderCurrent(); });
   root.querySelector("#reportIssue").onclick = () => issueModal();
   const wsBtn = root.querySelector("#wsSwitch");
-  if (wsBtn && state.myDivisions.length > 1) wsBtn.onclick = () => renderWorkspacePicker();
+  if (wsBtn) wsBtn.onclick = () => renderWorkspacePicker();
   root.querySelector("#logout").onclick = async () => { await api("POST", "/api/logout"); location.reload(); };
   root.querySelector("#langSel").onchange = async e => {
     await setLanguage(e.target.value);
@@ -829,6 +848,7 @@ async function renderSettings() {
       <div class="stat"><div class="n">${cfg.audit_log_count}</div><div class="l">${esc(t("audit_log_entries"))}</div></div>
       <div class="stat"><div class="n">${(cfg.archives || []).length}</div><div class="l">${esc(t("archived_files"))}</div></div>
     </div>
+    <div class="card" id="myDivisionsCard"></div>
     <div class="card" id="issuesCard"></div>
     <div class="card">
       <h2>${esc(t("log_retention"))}</h2>
@@ -873,7 +893,74 @@ async function renderSettings() {
   let deb;
   view.querySelector("#f_q").oninput = e => { logFilter.q = e.target.value; clearTimeout(deb); deb = setTimeout(reload, 250); };
   loadLogTable(view);
+  renderMyDivisionsCard(view);
   renderIssuesCard(view);
+}
+
+// ---------- settings: my GN divisions (add / remove after setup) ----------
+function renderMyDivisionsCard(view) {
+  const el = view.querySelector("#myDivisionsCard");
+  if (!el) return;
+  const many = state.myDivisions.length > 1;
+  el.innerHTML = `
+    <h2>${esc(t("my_divisions"))}</h2>
+    <p class="muted">${esc(t("my_divisions_help"))}</p>
+    <table><thead><tr><th>${esc(t("gn_division"))}</th><th>${esc(t("ds_division"))}</th><th></th></tr></thead>
+    <tbody>${state.myDivisions.map(d => `<tr>
+      <td><strong>${esc(divLabel(d))}</strong>${d.id === state.activeDivision ? ` <span class="badge badge-info">${esc(t("current_division"))}</span>` : ""}</td>
+      <td>${esc(dsLabel(d))}</td>
+      <td class="row-actions" style="justify-content:flex-end;margin:0">
+        ${d.id !== state.activeDivision ? `<button class="btn sec sm" data-switch="${esc(d.id)}">${esc(t("switch_to"))}</button>` : ""}
+        ${many && d.id !== state.activeDivision ? `<button class="btn sec sm danger" data-remove="${esc(d.id)}">${esc(t("remove_division"))}</button>` : ""}
+      </td></tr>`).join("")}</tbody></table>
+    <div class="row-actions" style="justify-content:flex-start"><button class="btn" id="md_add">+ ${esc(t("add_division"))}</button></div>`;
+  el.querySelector("#md_add").onclick = () => addDivisionModal();
+  el.querySelectorAll("[data-switch]").forEach(b => b.onclick = async () => {
+    try { await setActiveDivision(b.dataset.switch); state.view = { name: "settings" }; renderApp(); } catch (e) { toast(e.message); }
+  });
+  el.querySelectorAll("[data-remove]").forEach(b => b.onclick = async () => {
+    const d = state.myDivisions.find(x => x.id === b.dataset.remove);
+    if (!confirm(t("remove_division_confirm").replace("{name}", divLabel(d)))) return;
+    try {
+      await api("DELETE", "/api/my-divisions/" + encodeURIComponent(b.dataset.remove));
+      state.myDivisions = await api("GET", "/api/my-divisions");
+      toast(t("division_removed"));
+      renderApp();
+    } catch (e) { toast(e.message); }
+  });
+}
+
+// Dialog to take on another GN division after setup. Reachable from
+// Settings → My divisions and from the division switcher.
+function addDivisionModal() {
+  const bg = document.createElement("div");
+  bg.className = "modal-bg";
+  bg.innerHTML = `<div class="modal wide">
+    <h2>${esc(t("add_division"))}</h2>
+    <p class="muted">${esc(t("add_division_help"))}</p>
+    <div id="ad_err"></div>
+    ${divisionCascadeHTML("ad")}
+    <label class="check"><input type="checkbox" id="ad_switch" checked> ${esc(t("switch_now"))}</label>
+    <div class="row-actions"><button class="btn sec" id="ad_cancel">${esc(t("cancel"))}</button><button class="btn" id="ad_save">${esc(t("add_division"))}</button></div></div>`;
+  document.body.appendChild(bg);
+  const gn = wireDivisionCascade(bg, "ad");
+  bg.querySelector("#ad_cancel").onclick = () => bg.remove();
+  bg.onclick = e => { if (e.target === bg) bg.remove(); };
+  bg.querySelector("#ad_save").onclick = async () => {
+    const err = bg.querySelector("#ad_err");
+    if (!gn.value) { err.innerHTML = `<div class="err">${esc(t("pick_gn_division"))}</div>`; return; }
+    if (state.myDivisions.some(d => d.id === gn.value)) { err.innerHTML = `<div class="err">${esc(t("division_already_added"))}</div>`; return; }
+    try {
+      const res = await api("POST", "/api/my-divisions", { gn_division_id: gn.value, make_active: bg.querySelector("#ad_switch").checked });
+      state.myDivisions = await api("GET", "/api/my-divisions");
+      const switched = res.active_division && res.active_division !== state.activeDivision;
+      state.activeDivision = res.active_division || state.activeDivision;
+      bg.remove();
+      toast(t("division_added"));
+      if (switched || !state.view || !state.view.name) state.view = { name: "dashboard" };
+      renderApp();
+    } catch (e) { err.innerHTML = `<div class="err">${esc(e.message)}</div>`; }
+  };
 }
 
 async function loadLogTable(view) {
