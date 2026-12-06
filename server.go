@@ -22,10 +22,11 @@ type Server struct {
 }
 
 type session struct {
-	userID   string
-	username string
-	role     string
-	expires  time.Time
+	userID         string
+	username       string
+	role           string
+	activeDivision string // the GN division the officer is currently working in (workspace)
+	expires        time.Time
 }
 
 func newServer(db *DB, lg *appLogger, dataDir string) *Server {
@@ -67,6 +68,7 @@ func (s *Server) routes() http.Handler {
 	mux.Handle("DELETE /api/welfare/{id}", s.auth(s.handleWelfareDelete))
 	mux.Handle("GET /api/welfare-programs", s.auth(s.handleWelfarePrograms))
 	mux.Handle("GET /api/my-divisions", s.auth(s.handleMyDivisions))
+	mux.Handle("POST /api/active-division", s.auth(s.handleSetActiveDivision))
 
 	// asset & economy collections (household children)
 	mux.Handle("GET /api/households/{id}/assets", s.auth(s.handleAssetsGet))

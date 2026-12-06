@@ -143,7 +143,9 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	token := sessionToken()
-	s.sessions.Store(token, &session{userID: id, username: req.Username, role: role, expires: time.Now().Add(12 * time.Hour)})
+	sess := &session{userID: id, username: req.Username, role: role, expires: time.Now().Add(12 * time.Hour)}
+	s.initActiveDivision(sess)
+	s.sessions.Store(token, sess)
 	s.db.Exec(`UPDATE app_user SET last_login=? WHERE id=?`, nowISO(), id)
 	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: token, Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode, MaxAge: 43200})
 	if s.log != nil {
@@ -174,5 +176,48 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 	var lang, officer string
 	_ = s.db.QueryRow(`SELECT u.language_pref, COALESCE(o.full_name,'') FROM app_user u
 		LEFT JOIN officer o ON o.id=u.officer_id WHERE u.id=?`, sess.userID).Scan(&lang, &officer)
-	writeJSON(w, 200, map[string]any{"username": sess.username, "role": sess.role, "language": lang, "officer_name": officer})
+	writeJSON(w, 200, map[string]any{
+		"username": sess.username, "role": sess.role, "language": lang, "officer_name": officer,
+		"active_division": sess.activeDivision,
+	})
+}
+
+// initActiveDivision resolves which GN division the session starts in:
+// the persisted last-used workspace if it is still a current assignment,
+// otherwise the sole assignment when there is exactly one, else none (the
+// UI then prompts the officer to pick).
+func (s *Server) initActiveDivision(sess *session) {
+	assigned := s.divisionIDsForUser(sess.userID)
+	var persisted string
+	_ = s.db.QueryRow(`SELECT COALESCE(active_division_id,'') FROM app_user WHERE id=?`, sess.userID).Scan(&persisted)
+	if persisted != "" && contains(assigned, persisted) {
+		sess.activeDivision = persisted
+		return
+	}
+	if len(assigned) == 1 {
+		sess.activeDivision = assigned[0]
+		s.db.Exec(`UPDATE app_user SET active_division_id=?, updated_at=? WHERE id=?`, assigned[0], nowISO(), sess.userID)
+	}
+}
+
+// POST /api/active-division {gn_division_id} — switch the working division.
+func (s *Server) handleSetActiveDivision(w http.ResponseWriter, r *http.Request) {
+	sess := sessionFrom(r)
+	var body struct {
+		DivisionID string `json:"gn_division_id"`
+	}
+	if err := readJSON(r, &body); err != nil {
+		writeJSON(w, 400, map[string]string{"error": "bad request"})
+		return
+	}
+	if !contains(s.divisionIDsForUser(sess.userID), body.DivisionID) {
+		writeJSON(w, 403, map[string]string{"error": "division not assigned to you"})
+		return
+	}
+	sess.activeDivision = body.DivisionID
+	s.db.Exec(`UPDATE app_user SET active_division_id=?, updated_at=? WHERE id=?`, body.DivisionID, nowISO(), sess.userID)
+	if s.log != nil {
+		s.log.write("info", "system", sess.userID, sess.username, "division_switched", body.DivisionID)
+	}
+	writeJSON(w, 200, map[string]any{"ok": true, "active_division": body.DivisionID})
 }

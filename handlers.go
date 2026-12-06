@@ -56,6 +56,16 @@ func (s *Server) divisionIDsForUser(userID string) []string {
 	return ids
 }
 
+// scopedDivisions returns the divisions a read should cover: just the active
+// workspace when one is set (and still assigned), otherwise all assignments.
+func (s *Server) scopedDivisions(sess *session) []string {
+	all := s.divisionIDsForUser(sess.userID)
+	if sess.activeDivision != "" && contains(all, sess.activeDivision) {
+		return []string{sess.activeDivision}
+	}
+	return all
+}
+
 func placeholders(n int) string { return strings.TrimSuffix(strings.Repeat("?,", n), ",") }
 
 func toAny(ss []string) []any {
@@ -138,7 +148,7 @@ func (s *Server) handleWelfarePrograms(w http.ResponseWriter, r *http.Request) {
 // GET /api/stats — dashboard counts, scoped to the user's divisions.
 func (s *Server) handleStats(w http.ResponseWriter, r *http.Request) {
 	sess := sessionFrom(r)
-	divs := s.divisionIDsForUser(sess.userID)
+	divs := s.scopedDivisions(sess)
 	if len(divs) == 0 {
 		writeJSON(w, 200, map[string]any{"households": 0, "members": 0, "divisions": 0})
 		return
@@ -154,7 +164,7 @@ func (s *Server) handleStats(w http.ResponseWriter, r *http.Request) {
 // GET /api/households?q=&division=&village=
 func (s *Server) handleHouseholdList(w http.ResponseWriter, r *http.Request) {
 	sess := sessionFrom(r)
-	divs := s.divisionIDsForUser(sess.userID)
+	divs := s.scopedDivisions(sess)
 	if len(divs) == 0 {
 		writeJSON(w, 200, []any{})
 		return

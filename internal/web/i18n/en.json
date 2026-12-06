@@ -240,5 +240,10 @@
   "issue_status_open": "Open",
   "issue_status_sent": "Sent",
   "issue_status_acknowledged": "Acknowledged",
-  "issue_status_resolved": "Resolved"
+  "issue_status_resolved": "Resolved",
+  "division": "Division",
+  "switch_division": "Switch division",
+  "current_division": "Current division",
+  "choose_workspace": "Choose your division",
+  "choose_workspace_help": "Pick the GN division you'll be working in. You can switch it later from the top bar."
 }
