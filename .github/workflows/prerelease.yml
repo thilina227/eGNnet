@@ -1,0 +1,100 @@
+name: prerelease
+
+# Publishes a *rolling* dev pre-release on every push to `dev` (i.e. whenever a
+# feature PR is merged into dev), so the team can download and test preview
+# builds without waiting for a dev -> main promotion.
+#
+# Unlike release.yml (which publishes an immutable, versioned production release
+# per main merge), this keeps a single release under the fixed tag `dev` that is
+# overwritten on each push. That gives stable "latest dev build" download URLs:
+#   https://github.com/<owner>/<repo>/releases/download/dev/eGNnet.exe
+#   https://github.com/<owner>/<repo>/releases/download/dev/egnnet-linux-amd64
+#
+# The release is flagged --prerelease, so it never shows as "Latest" and stays
+# visually separate from production releases. Binaries are built with env=dev, so
+# a running copy reports its channel (and exact commit) at GET /api/version.
+
+on:
+  push:
+    branches: [dev]
+  workflow_dispatch:
+
+# Only one prerelease publish at a time; newer dev pushes supersede older ones.
+concurrency:
+  group: prerelease-dev
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  prerelease:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.24'
+          cache: true
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Compute version
+        id: ver
+        run: |
+          BASE="$(tr -d '[:space:]' < VERSION 2>/dev/null || echo 0.1.0)"
+          COMMIT="$(git rev-parse --short HEAD)"
+          VERSION="${BASE}-dev+${COMMIT}.${{ github.run_number }}"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "commit=$COMMIT"   >> "$GITHUB_OUTPUT"
+          echo "Dev build $VERSION"
+
+      - name: Build dev binaries
+        env:
+          APP_ENV: dev
+          VERSION: ${{ steps.ver.outputs.version }}
+          COMMIT: ${{ steps.ver.outputs.commit }}
+          CGO_ENABLED: '0'
+        run: |
+          mkdir -p dist
+          build() {
+            goos="$1"; goarch="$2"; out="$3"
+            echo "Building $out ($goos/$goarch)"
+            GOOS="$goos" GOARCH="$goarch" go build -trimpath \
+              -ldflags "-s -w -X main.appEnv=${APP_ENV} -X main.version=${VERSION} -X main.commit=${COMMIT}" \
+              -o "dist/$out" .
+          }
+          build windows amd64 eGNnet.exe
+          build linux   amd64 egnnet-linux-amd64
+          ( cd dist && sha256sum ./* > SHA256SUMS.txt )
+          ls -l dist
+
+      - name: Write release notes
+        run: |
+          {
+            printf '%s\n\n' "⚠️ **Pre-release / preview build** — not production-ready. Built from \`dev\` @ \`${{ steps.ver.outputs.commit }}\` (env=dev)."
+            printf '%s\n\n' "This rolling release is overwritten on every push to \`dev\`. For stable builds, use the latest versioned production release."
+            printf '%s\n' "**Downloads**"
+            printf '%s\n' "- \`eGNnet.exe\` — Windows (amd64)"
+            printf '%s\n' "- \`egnnet-linux-amd64\` — Linux / Ubuntu (amd64)"
+            printf '%s\n\n' "- \`SHA256SUMS.txt\` — checksums"
+            printf '%s\n' "Each binary self-reports its build at \`GET /api/version\` (channel=dev, commit=\`${{ steps.ver.outputs.commit }}\`)."
+          } > dist/RELEASE_NOTES.md
+
+      - name: Publish rolling dev pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Remove the previous rolling release + its tag so the new one points at
+          # this commit; ignore errors on the very first run when none exists yet.
+          gh release delete dev --yes --cleanup-tag || true
+          gh release create dev \
+            dist/eGNnet.exe dist/egnnet-linux-amd64 dist/SHA256SUMS.txt \
+            --target "${{ github.sha }}" \
+            --title "eGNnet dev build (${{ steps.ver.outputs.commit }})" \
+            --notes-file dist/RELEASE_NOTES.md \
+            --prerelease
