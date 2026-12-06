@@ -245,5 +245,16 @@
   "switch_division": "Switch division",
   "current_division": "Current division",
   "choose_workspace": "Choose your division",
-  "choose_workspace_help": "Pick the GN division you'll be working in. You can switch it later from the top bar."
+  "choose_workspace_help": "Pick the GN division you'll be working in. You can switch it later from the top bar.",
+  "my_divisions": "My GN divisions",
+  "my_divisions_help": "The GN divisions you handle. Add another division if you take one on later, or remove one you no longer cover. Removing a division keeps its records; they come back if you add it again.",
+  "add_division_help": "Pick the province, district, DS division and GN division you are taking on.",
+  "switch_now": "Switch to this division now",
+  "switch_to": "Switch to",
+  "remove_division": "Remove",
+  "remove_division_confirm": "Stop handling {name}? Its households and records are kept and come back if you add the division again.",
+  "division_added": "Division added",
+  "division_removed": "Division removed",
+  "pick_gn_division": "Choose a GN division first.",
+  "division_already_added": "This division is already in your list."
 }

@@ -69,6 +69,8 @@ func (s *Server) routes() http.Handler {
 	mux.Handle("GET /api/welfare-programs", s.auth(s.handleWelfarePrograms))
 	mux.Handle("GET /api/my-divisions", s.auth(s.handleMyDivisions))
 	mux.Handle("POST /api/active-division", s.auth(s.handleSetActiveDivision))
+	mux.Handle("POST /api/my-divisions", s.auth(s.handleMyDivisionAdd))
+	mux.Handle("DELETE /api/my-divisions/{id}", s.auth(s.handleMyDivisionRemove))
 
 	// asset & economy collections (household children)
 	mux.Handle("GET /api/households/{id}/assets", s.auth(s.handleAssetsGet))
