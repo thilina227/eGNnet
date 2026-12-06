@@ -1178,20 +1178,35 @@ async function loadLogTable(view) {
 }
 
 // ---------- office inventory ----------
-const invFilter = { division: "", q: "" };
+// Two kinds of item: consumables (counted stock moved in/out) and fixed assets
+// (each physical unit recorded on its own, with condition, location and history).
+const invFilter = { division: "", q: "", kind: "" };
+const ASSET_CONDITIONS = ["good", "fair", "needs_repair", "unusable"];
+const ASSET_STATUSES = ["in_use", "in_store", "lent", "disposed"];
+const ASSET_SOURCES = ["purchased", "ds_office", "donated", "other"];
+const INV_CATEGORIES = ["cat_stationery", "cat_electrical", "cat_furniture", "cat_equipment", "cat_signage", "cat_cleaning"];
+const condBadge = { good: "badge-resolved", fair: "badge-info", needs_repair: "badge-warn", unusable: "badge-error" };
 
 async function renderInventory() {
   const view = document.getElementById("view");
+  const seg = [["", t("all")], ["consumable", t("kind_consumables")], ["asset", t("kind_assets")]];
   view.innerHTML = `
     <div class="card">
       <div class="section-sub"><h2>${esc(t("inventory"))}</h2><button class="btn sec sm" id="inv_add">+ ${esc(t("add_item"))}</button></div>
       <div class="toolbar">
-        <div class="field grow"><label>${esc(t("search"))}</label><input id="inv_q" value="${esc(invFilter.q)}" placeholder="${esc(t("item_name"))}…"></div>
+        <div class="field"><label>${esc(t("item_kind"))}</label><div class="seg" id="inv_kind">${seg.map(([k, l]) =>
+          `<button type="button" data-k="${k}" class="${invFilter.kind === k ? "on" : ""}">${esc(l)}</button>`).join("")}</div></div>
+        <div class="field grow"><label>${esc(t("search"))}</label><input id="inv_q" value="${esc(invFilter.q)}" placeholder="${esc(t("item_name"))}, ${esc(t("asset_tag"))}…"></div>
       </div>
       <div id="invTable"></div>
     </div>`;
   let deb;
   view.querySelector("#inv_q").oninput = e => { invFilter.q = e.target.value; clearTimeout(deb); deb = setTimeout(() => loadInventory(view), 250); };
+  view.querySelectorAll("#inv_kind button").forEach(b => b.onclick = () => {
+    invFilter.kind = b.dataset.k;
+    view.querySelectorAll("#inv_kind button").forEach(x => x.classList.toggle("on", x === b));
+    loadInventory(view);
+  });
   view.querySelector("#inv_add").onclick = () => itemModal(null);
   loadInventory(view);
 }
@@ -1202,27 +1217,37 @@ async function loadInventory(view) {
   const qs = new URLSearchParams();
   if (invFilter.division) qs.set("division", invFilter.division);
   if (invFilter.q) qs.set("q", invFilter.q);
+  if (invFilter.kind) qs.set("kind", invFilter.kind);
   const items = await api("GET", "/api/inventory?" + qs.toString()).catch(() => []);
-  const multi = false; // workspace mode: one division at a time, so no division column
   el.innerHTML = `<table><thead><tr>
-      <th>${esc(t("item_name"))}</th><th>${esc(t("category"))}</th><th>${esc(t("unit"))}</th>
-      <th>${esc(t("quantity"))}</th>${multi ? `<th>${esc(t("gn_division"))}</th>` : ""}<th></th></tr></thead>
+      <th>${esc(t("item_name"))}</th><th>${esc(t("item_kind"))}</th><th>${esc(t("category"))}</th>
+      <th>${esc(t("quantity"))}</th><th></th></tr></thead>
     <tbody>${items.length ? items.map(it => {
-      const low = it.min_quantity != null && Number(it.quantity) <= Number(it.min_quantity);
+      const asset = it.item_kind === "asset";
+      let qty;
+      if (asset) {
+        qty = `<strong>${esc(fmtNum(it.quantity))}</strong> ${esc(Number(it.quantity) === 1 ? t("unit_single") : t("units").toLowerCase())}` +
+          (Number(it.attention_count) > 0 ? ` <span class="badge badge-warn">${esc(it.attention_count)} · ${esc(t("cond_needs_repair"))}</span>` : "");
+      } else {
+        const low = it.min_quantity != null && Number(it.quantity) <= Number(it.min_quantity);
+        qty = `<strong>${esc(fmtNum(it.quantity))}</strong> ${esc(it.unit || "")}${low ? ` <span class="badge badge-warn">${esc(t("low_stock"))}</span>` : ""}`;
+      }
       return `<tr>
         <td>${esc(it.name)}</td>
+        <td><span class="badge ${asset ? "badge-acknowledged" : "badge-info"}">${esc(t(asset ? "kind_asset" : "kind_consumable"))}</span></td>
         <td>${esc(it.category) || "—"}</td>
-        <td>${esc(it.unit) || "—"}</td>
-        <td><strong>${esc(fmtNum(it.quantity))}</strong>${low ? ` <span class="badge badge-warn">${esc(t("low_stock"))}</span>` : ""}</td>
-        ${multi ? `<td>${esc((it.gn_code ? it.gn_code + " · " : "") + it.division_name)}</td>` : ""}
-        <td style="text-align:right">
-          <button class="btn sec sm" data-mov="${esc(it.id)}">${esc(t("movements"))}</button>
+        <td>${qty}</td>
+        <td style="text-align:right;white-space:nowrap">
+          ${asset ? `<button class="btn sec sm" data-units="${esc(it.id)}">${esc(t("units"))}</button>`
+                  : `<button class="btn sec sm" data-mov="${esc(it.id)}">${esc(t("movements"))}</button>`}
           <button class="btn sec sm" data-edit="${esc(it.id)}">${esc(t("edit"))}</button>
           <button class="btn danger sm" data-del="${esc(it.id)}">${esc(t("delete"))}</button></td></tr>`;
     }).join("")
-      : `<tr><td colspan="${multi ? 6 : 5}" class="empty">${esc(t("no_items"))}</td></tr>`}</tbody></table>`;
-  el.querySelectorAll("[data-mov]").forEach(b => b.onclick = () => movementsModal(items.find(i => i.id === b.dataset.mov)));
-  el.querySelectorAll("[data-edit]").forEach(b => b.onclick = () => itemModal(items.find(i => i.id === b.dataset.edit)));
+      : `<tr><td colspan="5" class="empty">${esc(t("no_items"))}</td></tr>`}</tbody></table>`;
+  const find = id => items.find(i => i.id === id);
+  el.querySelectorAll("[data-mov]").forEach(b => b.onclick = () => movementsModal(find(b.dataset.mov)));
+  el.querySelectorAll("[data-units]").forEach(b => b.onclick = () => unitsModal(find(b.dataset.units)));
+  el.querySelectorAll("[data-edit]").forEach(b => b.onclick = () => itemModal(find(b.dataset.edit)));
   el.querySelectorAll("[data-del]").forEach(b => b.onclick = async () => {
     if (!confirm(t("confirm_delete"))) return;
     await api("DELETE", "/api/inventory/" + b.dataset.del);
@@ -1232,47 +1257,241 @@ async function loadInventory(view) {
 
 function fmtNum(n) { n = Number(n) || 0; return Number.isInteger(n) ? String(n) : n.toFixed(2).replace(/\.?0+$/, ""); }
 
+function optionsHTML(values, prefix, current, blank) {
+  return (blank ? `<option value="">—</option>` : "") +
+    values.map(v => `<option value="${v}" ${v === current ? "selected" : ""}>${esc(t(prefix + v))}</option>`).join("");
+}
+
 function itemModal(it) {
   it = it || {};
   const isNew = !it.id;
+  let kind = it.item_kind || (invFilter.kind || "consumable");
+  const kindLocked = !isNew && (Number(it.txn_count) > 0 || Number(it.unit_count) > 0);
   const bg = document.createElement("div");
   bg.className = "modal-bg";
   bg.innerHTML = `<div class="modal">
     <h2>${esc(isNew ? t("add_item") : t("edit"))}</h2>
+    <div class="field"><label>${esc(t("item_kind"))}</label>
+      <div class="seg" id="i_kind">${["consumable", "asset"].map(k =>
+        `<button type="button" data-k="${k}" ${kindLocked && k !== kind ? "disabled" : ""}>${esc(t("kind_" + k))}</button>`).join("")}</div>
+      <p class="muted" id="i_kind_hint" style="margin:.4rem 0 0"></p></div>
+    <datalist id="inv_cats">${INV_CATEGORIES.map(c => `<option value="${esc(t(c))}">`).join("")}</datalist>
     <div class="grid g2">
       <div class="field"><label>${esc(t("item_name"))} *</label><input id="i_name" value="${esc(it.name)}"></div>
-      <div class="field"><label>${esc(t("category"))}</label><input id="i_cat" value="${esc(it.category)}"></div>
-      <div class="field"><label>${esc(t("unit"))}</label><input id="i_unit" value="${esc(it.unit)}" placeholder="${esc(t("unit_hint"))}"></div>
-      <div class="field"><label>${esc(t("reorder_level"))}</label><input id="i_min" type="number" step="any" value="${esc(it.min_quantity)}"></div>
-      ${isNew ? `<div class="field"><label>${esc(t("opening_quantity"))}</label><input id="i_open" type="number" step="any" value=""></div>` : ""}
+      <div class="field"><label>${esc(t("category"))}</label><input id="i_cat" list="inv_cats" value="${esc(it.category)}"></div>
+      <div class="field k-cons"><label>${esc(t("unit"))}</label><input id="i_unit" value="${esc(it.unit)}" placeholder="${esc(t("unit_hint"))}"></div>
+      <div class="field k-cons"><label>${esc(t("reorder_level"))}</label><input id="i_min" type="number" step="any" value="${esc(it.min_quantity)}"></div>
+      ${isNew ? `<div class="field k-cons"><label>${esc(t("opening_quantity"))}</label><input id="i_open" type="number" step="any" value=""></div>
+      <div class="field k-asset"><label>${esc(t("num_units"))}</label><input id="i_units" type="number" min="0" max="500" step="1" value="1"></div>
+      <div class="field k-asset"><label>${esc(t("location"))}</label><input id="i_loc" placeholder="${esc(t("location_hint"))}"></div>
+      <div class="field k-asset"><label>${esc(t("source"))}</label><select id="i_src">${optionsHTML(ASSET_SOURCES, "src_", "", true)}</select></div>
+      <div class="field k-asset"><label>${esc(t("acquired_date"))}</label><input id="i_acq" type="date"></div>
+      <p class="muted k-asset" style="grid-column:1/-1;margin:0">${esc(t("add_several_hint"))}</p>` : ""}
       <div class="field" style="grid-column:1/-1"><label>${esc(t("notes"))}</label><input id="i_notes" value="${esc(it.notes)}"></div>
     </div>
+    ${kindLocked ? `<p class="muted">${esc(t("kind_locked"))}</p>` : ""}
     <div class="row-actions"><button class="btn sec" id="i_cancel">${esc(t("cancel"))}</button><button class="btn" id="i_save">${esc(t("save"))}</button></div></div>`;
   document.body.appendChild(bg);
+  const applyKind = () => {
+    bg.querySelectorAll("#i_kind button").forEach(b => b.classList.toggle("on", b.dataset.k === kind));
+    bg.querySelectorAll(".k-cons").forEach(e => e.style.display = kind === "consumable" ? "" : "none");
+    bg.querySelectorAll(".k-asset").forEach(e => e.style.display = kind === "asset" ? "" : "none");
+    bg.querySelector("#i_kind_hint").textContent = t("kind_" + kind + "_hint");
+  };
+  bg.querySelectorAll("#i_kind button").forEach(b => b.onclick = () => { if (!b.disabled) { kind = b.dataset.k; applyKind(); } });
+  applyKind();
   bg.querySelector("#i_cancel").onclick = () => bg.remove();
   bg.onclick = e => { if (e.target === bg) bg.remove(); };
   bg.querySelector("#i_save").onclick = async () => {
     const q = s => { const e = bg.querySelector(s); return e ? e.value.trim() : ""; };
     const minV = q("#i_min");
+    const cons = kind === "consumable";
     try {
       if (isNew) {
         const body = {
-          gn_division_id: state.activeDivision, name: q("#i_name"),
-          category: q("#i_cat"), unit: q("#i_unit"), notes: q("#i_notes"),
-          min_quantity: minV === "" ? null : Number(minV),
-          opening_quantity: q("#i_open") === "" ? 0 : Number(q("#i_open")),
+          gn_division_id: state.activeDivision, item_kind: kind, name: q("#i_name"),
+          category: q("#i_cat"), notes: q("#i_notes"),
         };
         if (!body.name) return toast(t("item_name"));
-        await api("POST", "/api/inventory", body);
-      } else {
-        await api("PUT", "/api/inventory/" + it.id, {
-          name: q("#i_name"), category: q("#i_cat"), unit: q("#i_unit"), notes: q("#i_notes"),
-          min_quantity: minV === "" ? null : Number(minV),
-        });
+        if (cons) {
+          Object.assign(body, { unit: q("#i_unit"), min_quantity: minV === "" ? null : Number(minV),
+            opening_quantity: q("#i_open") === "" ? 0 : Number(q("#i_open")) });
+        } else {
+          Object.assign(body, { units: q("#i_units") === "" ? 0 : parseInt(q("#i_units"), 10),
+            location: q("#i_loc"), source: q("#i_src"), acquired_date: q("#i_acq") });
+        }
+        const r = await api("POST", "/api/inventory", body);
+        bg.remove(); loadInventory(document.getElementById("view")); toast(t("saved"));
+        if (!cons) unitsModal(Object.assign({ id: r.id }, body));
+        return;
       }
+      const body = { item_kind: kind, name: q("#i_name"), category: q("#i_cat"), notes: q("#i_notes") };
+      if (cons) Object.assign(body, { unit: q("#i_unit"), min_quantity: minV === "" ? null : Number(minV) });
+      await api("PUT", "/api/inventory/" + it.id, body);
       bg.remove(); loadInventory(document.getElementById("view")); toast(t("saved"));
     } catch (e) { toast(e.message); }
   };
+}
+
+// ---- fixed-asset units ----
+async function unitsModal(it) {
+  let showDisposed = false;
+  const bg = document.createElement("div");
+  bg.className = "modal-bg";
+  bg.innerHTML = `<div class="modal wide">
+    <h2>${esc(t("units"))} — ${esc(it.name)}</h2>
+    <div class="toolbar">
+      <label class="check"><input type="checkbox" id="u_disp"> ${esc(t("show_disposed"))}</label>
+      <div class="grow"></div>
+      <button class="btn" id="u_add">+ ${esc(t("add_unit"))}</button>
+    </div>
+    <div id="u_list"></div>
+    <div class="row-actions"><button class="btn sec" id="u_close">${esc(t("back"))}</button></div></div>`;
+  document.body.appendChild(bg);
+  const close = () => { bg.remove(); loadInventory(document.getElementById("view")); };
+  bg.querySelector("#u_close").onclick = close;
+  bg.onclick = e => { if (e.target === bg) close(); };
+  const load = async () => {
+    const units = await api("GET", "/api/inventory/" + it.id + "/units" + (showDisposed ? "?disposed=1" : "")).catch(() => []);
+    bg.querySelector("#u_list").innerHTML = `<table><thead><tr>
+        <th>${esc(t("asset_tag"))}</th><th>${esc(t("asset_description"))}</th><th>${esc(t("serial_no"))}</th>
+        <th>${esc(t("location"))}</th><th>${esc(t("condition"))}</th><th>${esc(t("status"))}</th>
+        <th>${esc(t("acquired_date"))}</th><th></th></tr></thead>
+      <tbody>${units.length ? units.map(u => `<tr${u.status === "disposed" ? ' class="muted"' : ""}>
+          <td style="white-space:nowrap"><strong>${esc(u.asset_tag)}</strong></td>
+          <td>${esc(u.description) || "—"}</td>
+          <td>${esc(u.serial_no) || "—"}</td>
+          <td>${esc(u.location) || "—"}</td>
+          <td><span class="badge ${condBadge[u.condition] || ""}">${esc(t("cond_" + u.condition))}</span></td>
+          <td>${esc(t("st_" + u.status))}${u.status === "disposed" && u.disposed_date ? ` · ${esc(u.disposed_date)}` : ""}</td>
+          <td>${esc(u.acquired_date) || "—"}</td>
+          <td style="text-align:right;white-space:nowrap">
+            <button class="btn sec sm" data-hist="${esc(u.id)}">${esc(t("history"))}</button>
+            <button class="btn sec sm" data-uedit="${esc(u.id)}">${esc(t("edit"))}</button></td></tr>`).join("")
+        : `<tr><td colspan="8" class="empty">${esc(t("no_units"))}</td></tr>`}</tbody></table>`;
+    const find = id => units.find(u => u.id === id);
+    bg.querySelectorAll("[data-uedit]").forEach(b => b.onclick = () => unitModal(it, find(b.dataset.uedit), load));
+    bg.querySelectorAll("[data-hist]").forEach(b => b.onclick = () => unitHistoryModal(find(b.dataset.hist)));
+  };
+  bg.querySelector("#u_disp").onchange = e => { showDisposed = e.target.checked; load(); };
+  bg.querySelector("#u_add").onclick = () => unitModal(it, null, load);
+  load();
+}
+
+function unitModal(it, u, onSaved) {
+  const isNew = !u;
+  u = u || { condition: "good", status: "in_use" };
+  const bg = document.createElement("div");
+  bg.className = "modal-bg";
+  bg.innerHTML = `<div class="modal">
+    <h2>${esc(isNew ? t("add_unit") : t("edit_unit") + " · " + u.asset_tag)} — ${esc(it.name)}</h2>
+    <div class="grid g2">
+      ${isNew ? `<div class="field"><label>${esc(t("num_units"))}</label><input id="u_count" type="number" min="1" max="500" step="1" value="1"></div>` : ""}
+      <div class="field u-single"><label>${esc(t("asset_tag"))}</label><input id="u_tag" value="${esc(u.asset_tag)}" placeholder="${esc(isNew ? t("asset_tag_hint") : "")}"></div>
+      <div class="field u-single"><label>${esc(t("serial_no"))}</label><input id="u_serial" value="${esc(u.serial_no)}"></div>
+      <div class="field"><label>${esc(t("asset_description"))}</label><input id="u_desc" value="${esc(u.description)}"></div>
+      <div class="field"><label>${esc(t("location"))}</label><input id="u_loc" value="${esc(u.location)}" placeholder="${esc(t("location_hint"))}"></div>
+      <div class="field"><label>${esc(t("condition"))}</label><select id="u_cond">${optionsHTML(ASSET_CONDITIONS, "cond_", u.condition)}</select></div>
+      <div class="field"><label>${esc(t("status"))}</label><select id="u_status">${optionsHTML(ASSET_STATUSES, "st_", u.status)}</select></div>
+      <div class="field"><label>${esc(t("acquired_date"))}</label><input id="u_acq" type="date" value="${esc(u.acquired_date)}"></div>
+      <div class="field"><label>${esc(t("source"))}</label><select id="u_src">${optionsHTML(ASSET_SOURCES, "src_", u.source || "", true)}</select></div>
+      <div class="field"><label>${esc(t("asset_value"))}</label><input id="u_val" type="number" min="0" step="any" value="${esc(u.value)}"></div>
+      <div class="field u-disp" style="grid-column:1/-1"><label>${esc(t("disposal_note"))}</label><input id="u_dnote" value="${esc(u.disposal_note)}"></div>
+      <div class="field" style="grid-column:1/-1"><label>${esc(t("notes"))}</label><input id="u_notes" value="${esc(u.notes)}"></div>
+      ${isNew ? "" : `<div class="field"><label>${esc(t("change_date"))}</label><input id="u_edate" type="date"></div>
+      <div class="field"><label>${esc(t("history_note"))}</label><input id="u_enote"></div>`}
+    </div>
+    <p class="muted u-multi" style="display:none">${esc(t("add_several_hint"))}</p>
+    <div class="row-actions">
+      ${isNew ? "" : `<button class="btn danger" id="u_del" style="margin-right:auto">${esc(t("delete"))}</button>`}
+      <button class="btn sec" id="u_cancel">${esc(t("cancel"))}</button><button class="btn" id="u_save">${esc(t("save"))}</button></div></div>`;
+  document.body.appendChild(bg);
+  const q = s => { const e = bg.querySelector(s); return e ? e.value.trim() : ""; };
+  const sync = () => {
+    const many = isNew && Number(q("#u_count")) > 1;
+    bg.querySelectorAll(".u-single").forEach(e => e.style.display = many ? "none" : "");
+    bg.querySelector(".u-multi").style.display = many ? "" : "none";
+    bg.querySelector(".u-disp").style.display = q("#u_status") === "disposed" ? "" : "none";
+  };
+  if (isNew) bg.querySelector("#u_count").oninput = sync;
+  bg.querySelector("#u_status").onchange = sync;
+  sync();
+  bg.querySelector("#u_cancel").onclick = () => bg.remove();
+  bg.onclick = e => { if (e.target === bg) bg.remove(); };
+  if (!isNew) bg.querySelector("#u_del").onclick = async () => {
+    if (!confirm(t("confirm_delete"))) return;
+    try { await api("DELETE", "/api/inventory-units/" + u.id); bg.remove(); onSaved(); } catch (e) { toast(e.message); }
+  };
+  bg.querySelector("#u_save").onclick = async () => {
+    const val = q("#u_val");
+    const body = {
+      asset_tag: q("#u_tag"), serial_no: q("#u_serial"), description: q("#u_desc"), location: q("#u_loc"),
+      condition: q("#u_cond"), status: q("#u_status"), acquired_date: q("#u_acq"), source: q("#u_src"),
+      value: val === "" ? null : Number(val), notes: q("#u_notes"),
+      disposal_note: q("#u_status") === "disposed" ? q("#u_dnote") : "",
+    };
+    try {
+      if (isNew) {
+        body.count = parseInt(q("#u_count"), 10) || 1;
+        if (body.count > 1) { body.asset_tag = ""; body.serial_no = ""; }
+        await api("POST", "/api/inventory/" + it.id + "/units", body);
+      } else {
+        if (!body.asset_tag) return toast(t("asset_tag"));
+        body.event_date = q("#u_edate"); body.note = q("#u_enote");
+        await api("PUT", "/api/inventory-units/" + u.id, body);
+      }
+      bg.remove(); onSaved(); toast(t("saved"));
+    } catch (e) { toast(e.message); }
+  };
+}
+
+async function unitHistoryModal(u) {
+  const bg = document.createElement("div");
+  bg.className = "modal-bg";
+  bg.innerHTML = `<div class="modal wide">
+    <h2>${esc(t("history"))} — ${esc(u.asset_tag)}${u.description ? " · " + esc(u.description) : ""}</h2>
+    <div class="toolbar">
+      <div class="field"><label>${esc(t("movement_type"))}</label><select id="h_type">
+        ${["note", "inspected", "repaired"].map(k => `<option value="${k}">${esc(t("ev_" + k))}</option>`).join("")}</select></div>
+      <div class="field"><label>${esc(t("date"))}</label><input id="h_date" type="date"></div>
+      <div class="field grow"><label>${esc(t("notes"))}</label><input id="h_note"></div>
+      <button class="btn" id="h_add">${esc(t("log_event"))}</button>
+    </div>
+    <div id="h_list"></div>
+    <div class="row-actions"><button class="btn sec" id="h_close">${esc(t("back"))}</button></div></div>`;
+  document.body.appendChild(bg);
+  bg.querySelector("#h_close").onclick = () => bg.remove();
+  bg.onclick = e => { if (e.target === bg) bg.remove(); };
+  // "good → needs_repair" → localized labels
+  const word = w => {
+    w = w.trim();
+    for (const p of ["cond_", "st_", "src_"]) if (state.i18n[p + w]) return t(p + w);
+    return w;
+  };
+  const detail = d => d ? d.split("→").map(word).join(" → ") : "";
+  const load = async () => {
+    const evs = await api("GET", "/api/inventory-units/" + u.id + "/events").catch(() => []);
+    bg.querySelector("#h_list").innerHTML = `<table><thead><tr>
+        <th>${esc(t("date"))}</th><th>${esc(t("movement_type"))}</th><th></th><th>${esc(t("notes"))}</th><th>${esc(t("author"))}</th></tr></thead>
+      <tbody>${evs.length ? evs.map(e => `<tr>
+          <td>${esc(e.event_date)}</td>
+          <td>${esc(t("ev_" + e.event_type))}</td>
+          <td>${esc(detail(e.detail)) || "—"}</td>
+          <td>${esc(e.note) || "—"}</td>
+          <td>${esc(e.author) || "—"}</td></tr>`).join("")
+        : `<tr><td colspan="5" class="empty">—</td></tr>`}</tbody></table>`;
+  };
+  bg.querySelector("#h_add").onclick = async () => {
+    try {
+      await api("POST", "/api/inventory-units/" + u.id + "/events", {
+        event_type: bg.querySelector("#h_type").value, event_date: bg.querySelector("#h_date").value,
+        note: bg.querySelector("#h_note").value.trim(),
+      });
+      bg.querySelector("#h_note").value = "";
+      await load(); toast(t("saved"));
+    } catch (e) { toast(e.message); }
+  };
+  load();
 }
 
 async function movementsModal(it) {

@@ -156,3 +156,6 @@ details.multi[open] summary{outline:2px solid var(--accent);outline-offset:-1px}
 .multi-list input{width:auto}
 .result-bar{display:flex;gap:.5rem;align-items:center;margin:.2rem 0 .6rem;flex-wrap:wrap}
 .table-wrap{overflow-x:auto}
+.seg button:disabled{opacity:.4;cursor:not-allowed}
+.toolbar label.check{margin:0 0 .5rem}
+tr.muted td{color:var(--fg-soft);opacity:.75}
