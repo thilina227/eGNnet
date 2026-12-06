@@ -19,7 +19,7 @@ func (s *Server) diaryDivisionVisible(userID, entryID string) bool {
 // GET /api/diary?division=&from=&to=&q=
 func (s *Server) handleDiaryList(w http.ResponseWriter, r *http.Request) {
 	sess := sessionFrom(r)
-	divs := s.divisionIDsForUser(sess.userID)
+	divs := s.scopedDivisions(sess)
 	if len(divs) == 0 {
 		writeJSON(w, 200, []any{})
 		return

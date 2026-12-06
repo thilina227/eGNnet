@@ -240,5 +240,10 @@
   "issue_status_open": "විවෘත",
   "issue_status_sent": "යවන ලදි",
   "issue_status_acknowledged": "පිළිගත්තා",
-  "issue_status_resolved": "විසඳා ඇත"
+  "issue_status_resolved": "විසඳා ඇත",
+  "division": "කොට්ඨාසය",
+  "switch_division": "කොට්ඨාසය මාරු කරන්න",
+  "current_division": "වත්මන් කොට්ඨාසය",
+  "choose_workspace": "ඔබේ කොට්ඨාසය තෝරන්න",
+  "choose_workspace_help": "ඔබ වැඩ කරන ග්‍රාම නිලධාරී කොට්ඨාසය තෝරන්න. පසුව ඉහළ තීරුවෙන් එය මාරු කළ හැකිය."
 }
