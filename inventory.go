@@ -22,7 +22,7 @@ func (s *Server) itemDivisionVisible(userID, itemID string) (div string, qty flo
 // GET /api/inventory?division=&q=
 func (s *Server) handleInventoryList(w http.ResponseWriter, r *http.Request) {
 	sess := sessionFrom(r)
-	divs := s.divisionIDsForUser(sess.userID)
+	divs := s.scopedDivisions(sess)
 	if len(divs) == 0 {
 		writeJSON(w, 200, []any{})
 		return

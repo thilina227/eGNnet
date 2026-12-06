@@ -76,6 +76,7 @@ CREATE TABLE IF NOT EXISTS app_user (
   scope_id      TEXT,
   language_pref TEXT NOT NULL DEFAULT 'en',
   is_active     INTEGER NOT NULL DEFAULT 1,
+  active_division_id TEXT,   -- last-used workspace (GN division); re-selected on login
   last_login    TEXT,
   created_at    TEXT NOT NULL,
   updated_at    TEXT NOT NULL,

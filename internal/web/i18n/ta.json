@@ -240,5 +240,10 @@
   "issue_status_open": "திறந்தது",
   "issue_status_sent": "அனுப்பப்பட்டது",
   "issue_status_acknowledged": "ஒப்புக்கொள்ளப்பட்டது",
-  "issue_status_resolved": "தீர்க்கப்பட்டது"
+  "issue_status_resolved": "தீர்க்கப்பட்டது",
+  "division": "பிரிவு",
+  "switch_division": "பிரிவை மாற்று",
+  "current_division": "தற்போதைய பிரிவு",
+  "choose_workspace": "உங்கள் பிரிவைத் தேர்ந்தெடுக்கவும்",
+  "choose_workspace_help": "நீங்கள் பணிபுரியும் கிராம அலுவலர் பிரிவைத் தேர்ந்தெடுக்கவும். பின்னர் மேல் பட்டியிலிருந்து அதை மாற்றலாம்."
 }

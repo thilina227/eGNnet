@@ -108,3 +108,25 @@ a.btn{display:inline-flex;align-items:center;text-decoration:none}
 .photo-ph{color:var(--fg-soft);font-size:.72rem;text-align:center;padding:.4rem}
 .photo-actions{display:flex;flex-direction:column;gap:.4rem;align-items:flex-start}
 .photo-actions .btn{cursor:pointer}
+
+/* workspace (active division) */
+.ws-chip{display:inline-flex;flex-direction:column;align-items:flex-start;gap:0;background:var(--surface-2);
+  border:1px solid var(--line);border-radius:8px;padding:.25rem .6rem;line-height:1.15;max-width:230px}
+.ws-chip.switchable{cursor:pointer}
+.ws-chip.switchable:hover{background:var(--line)}
+.ws-chip-label{font-size:.6rem;text-transform:uppercase;letter-spacing:.06em;color:var(--fg-soft);font-weight:700}
+.ws-chip-val{font-size:.82rem;font-weight:600;color:var(--accent-d);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:200px}
+.ws-chip-caret{color:var(--fg-soft);font-size:.7rem}
+.ws-banner{display:flex;align-items:center;justify-content:space-between;gap:1rem;background:var(--surface);
+  border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:var(--radius);padding:.9rem 1.1rem;margin-bottom:1rem}
+.ws-banner-label{display:block;font-size:.7rem;text-transform:uppercase;letter-spacing:.06em;color:var(--fg-soft);font-weight:700}
+.ws-banner-name{font-size:1.25rem;font-weight:700;color:var(--accent-d)}
+.ws-banner-main small{display:block;color:var(--fg-soft);font-size:.82rem;margin-top:.1rem}
+.ws-list{display:flex;flex-direction:column;gap:.5rem;margin:.6rem 0 1rem}
+.ws-item{display:flex;flex-direction:column;align-items:flex-start;gap:.1rem;text-align:left;width:100%;
+  background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:.7rem .9rem;cursor:pointer}
+.ws-item:hover{border-color:var(--accent);background:var(--surface-2)}
+.ws-item.active{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+.ws-item .ws-code{font-size:.72rem;font-weight:700;color:var(--fg-soft)}
+.ws-item .ws-name{font-size:1rem;font-weight:600;color:var(--fg)}
+.ws-item small{color:var(--fg-soft);font-size:.78rem}

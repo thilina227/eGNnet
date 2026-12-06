@@ -20,7 +20,7 @@ func (s *Server) transferVisible(userID, id string) bool {
 // GET /api/transfers?division=&status=&q=
 func (s *Server) handleTransferList(w http.ResponseWriter, r *http.Request) {
 	sess := sessionFrom(r)
-	divs := s.divisionIDsForUser(sess.userID)
+	divs := s.scopedDivisions(sess)
 	if len(divs) == 0 {
 		writeJSON(w, 200, []any{})
 		return
