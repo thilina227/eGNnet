@@ -45,6 +45,7 @@ func (db *DB) migrate() error {
 	_, _ = db.Exec(`ALTER TABLE app_config ADD COLUMN log_retention_days INTEGER NOT NULL DEFAULT 180`)
 	_, _ = db.Exec(`ALTER TABLE app_config ADD COLUMN issue_email TEXT`)
 	_, _ = db.Exec(`ALTER TABLE app_user ADD COLUMN active_division_id TEXT`)
+	_, _ = db.Exec(`ALTER TABLE inventory_item ADD COLUMN item_kind TEXT NOT NULL DEFAULT 'consumable'`)
 	// ensure the single config row exists
 	if _, err := db.Exec(`INSERT OR IGNORE INTO app_config(id,setup_complete,default_language,created_at,updated_at)
 		VALUES(1,0,'en',datetime('now'),datetime('now'))`); err != nil {

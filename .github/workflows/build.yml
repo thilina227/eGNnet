@@ -1,20 +1,23 @@
 name: build
 
-# CI build. Runs on pushes to dev and on pull requests to dev/main, producing
-# dev-tagged binaries as downloadable artifacts (a sanity check that the code
-# compiles for both targets). Pushes to main are handled by release.yml, which
-# builds the prod binaries and publishes a GitHub Release.
+# CI build. Runs on pull requests to dev/main, producing dev-tagged binaries as
+# downloadable artifacts (a sanity check that the code compiles for both
+# targets). Pushes to dev are handled by prerelease.yml (it vets + builds and
+# publishes the rolling dev pre-release); pushes to main by release.yml (prod
+# binaries + published GitHub Release).
 #
 # Targets (pure Go, no CGO, so all cross-compile from the same ubuntu runner):
-#   - windows/amd64 -> eGNnet.exe
-#   - linux/amd64   -> egnnet   (Ubuntu / other Linux)
+#   - windows/amd64 -> eGNnet.exe  (GUI build: opens in its own app window via WebView2;
+#                                   icon/manifest/version info from tools/genwinres)
+#   - linux/amd64   -> egnnet   (Ubuntu / other Linux; opens in the default browser)
+#
+# A second job launches the Windows exe on a real Windows runner and checks that
+# the app window opens and the embedded server answers (screenshot uploaded).
 #
 # The chosen environment is baked into each binary via -ldflags (see buildinfo.go),
 # so a running copy reports its own channel at GET /api/version.
 
 on:
-  push:
-    branches: [dev]
   pull_request:
     branches: [main, dev]
   workflow_dispatch:
@@ -52,7 +55,7 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
-          go-version: '1.24'
+          go-version-file: go.mod
           cache: true
 
       - name: Vet
@@ -66,10 +69,18 @@ jobs:
           GOARCH: ${{ matrix.goarch }}
           CGO_ENABLED: '0'
         run: |
-          VERSION="0.1.0-${APP_ENV}+${COMMIT}"
+          BASE="$(tr -d '[:space:]' < VERSION 2>/dev/null || echo 0.1.0)"
+          VERSION="${BASE}-${APP_ENV}+${COMMIT}"
           echo "Building ${{ matrix.output }}  os=${GOOS}/${GOARCH}  env=${APP_ENV}  version=${VERSION}"
+          EXTRA=""
+          if [ "$GOOS" = "windows" ]; then
+            # Windows resources (icon, DPI manifest, file version) + GUI subsystem
+            # so no console window appears behind the app window.
+            GOOS= GOARCH= go run ./tools/genwinres -version "$VERSION"
+            EXTRA="-H=windowsgui"
+          fi
           go build -trimpath \
-            -ldflags "-s -w -X main.appEnv=${APP_ENV} -X main.version=${VERSION} -X main.commit=${COMMIT}" \
+            -ldflags "-s -w ${EXTRA} -X main.appEnv=${APP_ENV} -X main.version=${VERSION} -X main.commit=${COMMIT}" \
             -o dist/${{ matrix.output }} .
 
       - name: Upload artifact
@@ -79,3 +90,54 @@ jobs:
           path: dist/${{ matrix.output }}
           if-no-files-found: error
           retention-days: 30
+
+  windows-smoke:
+    # Launch eGNnet.exe on real Windows: the app window must appear (WebView2 is
+    # preinstalled on GitHub's Windows runners) and the embedded server must answer.
+    needs: build
+    runs-on: windows-latest
+    steps:
+      - name: Download Windows build
+        uses: actions/download-artifact@v4
+        with:
+          pattern: eGNnet-windows-*
+          merge-multiple: true
+          path: dist
+
+      - name: Launch eGNnet.exe and check the app window
+        shell: pwsh
+        run: |
+          $exe = Resolve-Path dist\eGNnet.exe
+          $p = Start-Process -FilePath $exe -ArgumentList '-db', "$env:RUNNER_TEMP\smoke.db" -PassThru
+          $ok = $false
+          for ($i = 0; $i -lt 30; $i++) {
+            Start-Sleep -Seconds 2
+            $p.Refresh()
+            if ($p.HasExited) { throw "eGNnet.exe exited early (code $($p.ExitCode))" }
+            if ($p.MainWindowTitle -eq 'eGNnet') { $ok = $true; break }
+          }
+          if (-not $ok) { throw "eGNnet app window did not appear" }
+          Write-Host "App window: '$($p.MainWindowTitle)'"
+          $v = Invoke-RestMethod http://127.0.0.1:8777/api/version
+          Write-Host "Server: $($v | ConvertTo-Json -Compress)"
+          $wv = Get-Process msedgewebview2 -ErrorAction SilentlyContinue
+          if (-not $wv) { throw "WebView2 process not running" }
+          Write-Host "WebView2 processes: $($wv.Count)"
+          Start-Sleep -Seconds 4
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+          [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+          $bmp.Save("$env:RUNNER_TEMP\eGNnet-window.png")
+          $p.CloseMainWindow() | Out-Null
+          if (-not $p.WaitForExit(15000)) { $p.Kill(); throw "eGNnet did not exit after its window was closed" }
+          Write-Host "Closed cleanly (exit code $($p.ExitCode))"
+
+      - name: Upload screenshot
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-smoke-screenshot
+          path: ${{ runner.temp }}/eGNnet-window.png
+          if-no-files-found: ignore
+          retention-days: 14

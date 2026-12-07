@@ -83,6 +83,7 @@ async function enterApp() {
 
 // the active division's display object / label
 function activeDiv() { return state.myDivisions.find(d => d.id === state.activeDivision) || null; }
+function dsLabel(d) { return (d && (d["ds_name_" + state.lang] || d.ds_name)) || ""; }
 function divLabel(d) { return d ? (d.gn_code ? d.gn_code + " · " : "") + (d["name_" + state.lang] || d.name_en) : ""; }
 
 async function setActiveDivision(id) {
@@ -103,14 +104,49 @@ function renderWorkspacePicker() {
       ${state.myDivisions.map(d => `<button class="ws-item ${d.id === state.activeDivision ? "active" : ""}" data-id="${esc(d.id)}">
         <span class="ws-code">${esc(d.gn_code || "")}</span>
         <span class="ws-name">${esc(d["name_" + state.lang] || d.name_en)}</span>
-        <small>${esc(d.ds_name || "")}</small></button>`).join("")}
+        <small>${esc(dsLabel(d))}</small></button>`).join("")}
     </div>
-    <div class="row-actions"><button class="btn sec sm" id="ws_logout">${esc(t("logout"))}</button></div>
+    <div class="row-actions">
+      <button class="btn sec sm" id="ws_add">+ ${esc(t("add_division"))}</button>
+      <span class="spacer"></span>
+      ${state.activeDivision ? `<button class="btn sec sm" id="ws_back">${esc(t("cancel"))}</button>` : ""}
+      <button class="btn sec sm" id="ws_logout">${esc(t("logout"))}</button></div>
   </div></div>`;
+  root.querySelector("#ws_add").onclick = () => addDivisionModal();
+  const back = root.querySelector("#ws_back");
+  if (back) back.onclick = () => renderApp();
   root.querySelectorAll(".ws-item").forEach(b => b.onclick = async () => {
     try { await setActiveDivision(b.dataset.id); } catch (e) { toast(e.message); }
   });
   root.querySelector("#ws_logout").onclick = async () => { await api("POST", "/api/logout"); location.reload(); };
+}
+
+// ---------- division cascade (province → district → DS → GN) ----------
+// Shared by the setup wizard and the "Add division" dialog. `p` is the id
+// prefix for the four selects (e.g. "s" → #s_prov, #s_dist, #s_ds, #s_gn).
+function divisionCascadeHTML(p) {
+  return `<div class="grid g4">
+      <div class="field"><label>${esc(t("province"))}</label><select id="${p}_prov"></select></div>
+      <div class="field"><label>${esc(t("district"))}</label><select id="${p}_dist"></select></div>
+      <div class="field"><label>${esc(t("ds_division"))}</label><select id="${p}_ds"></select></div>
+      <div class="field"><label>${esc(t("gn_division"))}</label><select id="${p}_gn"></select></div>
+    </div>`;
+}
+// wires the cascade inside `scope` and returns the GN <select>
+function wireDivisionCascade(scope, p) {
+  const prov = scope.querySelector(`#${p}_prov`), dist = scope.querySelector(`#${p}_dist`),
+        ds = scope.querySelector(`#${p}_ds`), gn = scope.querySelector(`#${p}_gn`);
+  const nameOf = o => o["name_" + state.lang] || o.name_en;
+  const fill = (sel, rows, ph, labelFn) => { sel.innerHTML = `<option value="">${esc(ph)}</option>` +
+    rows.map(r => `<option value="${esc(r.id)}">${esc(labelFn(r))}</option>`).join(""); };
+  api("GET", "/api/provinces").then(rows => fill(prov, rows, t("province"), nameOf));
+  prov.onchange = async () => { dist.innerHTML = ds.innerHTML = gn.innerHTML = "";
+    if (prov.value) fill(dist, await api("GET", "/api/districts?province=" + prov.value), t("district"), nameOf); };
+  dist.onchange = async () => { ds.innerHTML = gn.innerHTML = "";
+    if (dist.value) fill(ds, await api("GET", "/api/ds-divisions?district=" + dist.value), t("ds_division"), nameOf); };
+  ds.onchange = async () => { gn.innerHTML = "";
+    if (ds.value) fill(gn, await api("GET", "/api/gn-divisions?ds=" + ds.value), t("gn_division"), r => (r.gn_code ? r.gn_code + " · " : "") + nameOf(r)); };
+  return gn;
 }
 
 // ---------- setup wizard ----------
@@ -132,12 +168,7 @@ function renderSetup() {
     </div>
     <h3 style="color:var(--accent)">${esc(t("select_divisions"))}</h3>
     <p class="muted">${esc(t("select_divisions_help"))}</p>
-    <div class="grid g4">
-      <div class="field"><label>${esc(t("province"))}</label><select id="s_prov"></select></div>
-      <div class="field"><label>${esc(t("district"))}</label><select id="s_dist"></select></div>
-      <div class="field"><label>${esc(t("ds_division"))}</label><select id="s_ds"></select></div>
-      <div class="field"><label>${esc(t("gn_division"))}</label><select id="s_gn"></select></div>
-    </div>
+    ${divisionCascadeHTML("s")}
     <button class="btn sec sm" id="s_add">+ ${esc(t("add_division"))}</button>
     <div class="chips" id="s_chips"></div>
     <h3 style="color:var(--accent)">${esc(t("login_credentials"))}</h3>
@@ -149,19 +180,7 @@ function renderSetup() {
   </div></div>`;
 
   const chosen = []; // {id,label}
-  const prov = root.querySelector("#s_prov"), dist = root.querySelector("#s_dist"),
-        ds = root.querySelector("#s_ds"), gn = root.querySelector("#s_gn");
-  const nameOf = o => o["name_" + state.lang] || o.name_en;
-  const fill = (sel, rows, ph, labelFn) => { sel.innerHTML = `<option value="">${esc(ph)}</option>` +
-    rows.map(r => `<option value="${esc(r.id)}">${esc(labelFn(r))}</option>`).join(""); };
-
-  api("GET", "/api/provinces").then(rows => fill(prov, rows, t("province"), nameOf));
-  prov.onchange = async () => { dist.innerHTML = ds.innerHTML = gn.innerHTML = "";
-    if (prov.value) fill(dist, await api("GET", "/api/districts?province=" + prov.value), t("district"), nameOf); };
-  dist.onchange = async () => { ds.innerHTML = gn.innerHTML = "";
-    if (dist.value) fill(ds, await api("GET", "/api/ds-divisions?district=" + dist.value), t("ds_division"), nameOf); };
-  ds.onchange = async () => { gn.innerHTML = "";
-    if (ds.value) fill(gn, await api("GET", "/api/gn-divisions?ds=" + ds.value), t("gn_division"), r => (r.gn_code ? r.gn_code + " · " : "") + nameOf(r)); };
+  const gn = wireDivisionCascade(root, "s");
 
   const renderChips = () => {
     root.querySelector("#s_chips").innerHTML = chosen.map((c, i) =>
@@ -223,9 +242,9 @@ function renderApp() {
     <nav class="main">${nav.map(([k, l]) => `<a href="#" data-nav="${k}" class="${state.view.name === k ? "active" : ""}">${esc(l)}</a>`).join("")}</nav>
     <div class="spacer"></div>
     <div class="header-tools">
-      <button class="ws-chip ${state.myDivisions.length > 1 ? "switchable" : ""}" id="wsSwitch" title="${esc(t("switch_division"))}">
+      <button class="ws-chip switchable" id="wsSwitch" title="${esc(t("switch_division"))}">
         <span class="ws-chip-label">${esc(t("division"))}</span>
-        <span class="ws-chip-val">${esc(divLabel(activeDiv()))}</span>${state.myDivisions.length > 1 ? ' <span class="ws-chip-caret">▾</span>' : ""}</button>
+        <span class="ws-chip-val">${esc(divLabel(activeDiv()))}</span> <span class="ws-chip-caret">▾</span></button>
       <select id="langSel" title="${esc(t("language"))}">
         <option value="en" ${state.lang === "en" ? "selected" : ""}>EN</option>
         <option value="si" ${state.lang === "si" ? "selected" : ""}>සි</option>
@@ -241,7 +260,7 @@ function renderApp() {
   root.querySelectorAll("[data-nav]").forEach(a => a.onclick = e => { e.preventDefault(); state.view = { name: a.dataset.nav }; renderCurrent(); });
   root.querySelector("#reportIssue").onclick = () => issueModal();
   const wsBtn = root.querySelector("#wsSwitch");
-  if (wsBtn && state.myDivisions.length > 1) wsBtn.onclick = () => renderWorkspacePicker();
+  if (wsBtn) wsBtn.onclick = () => renderWorkspacePicker();
   root.querySelector("#logout").onclick = async () => { await api("POST", "/api/logout"); location.reload(); };
   root.querySelector("#langSel").onchange = async e => {
     await setLanguage(e.target.value);
@@ -288,38 +307,290 @@ async function renderDashboard() {
   if (sw) sw.onclick = () => renderWorkspacePicker();
 }
 
-// ---------- households list ----------
+// ---------- households list + criteria filter ----------
+// The list is driven by a filter spec (target households|people, quick search,
+// criteria). The server builds SQL from a fixed field registry and scopes every
+// query to the active GN division; the same spec drives the CSV / PDF exports.
+const filterState = { target: "households", match: "all", q: "", criteria: [] };
+let filterMeta = null; // { fields, villages, programs }
+
+async function loadFilterMeta() {
+  const [meta, progs] = await Promise.all([
+    api("GET", "/api/filter/fields"),
+    api("GET", "/api/welfare-programs").catch(() => []),
+  ]);
+  meta.programs = (progs || []).map(p => ({ code: p.id, name: p["name_" + state.lang] || p.name_en }));
+  filterMeta = meta;
+}
+function filterField(key) { return (filterMeta.fields || []).find(f => f.key === key); }
+function fieldOptions(f) { return f.category === "welfare_program" ? filterMeta.programs : (state.lookups[f.category] || []); }
+function opLabel(f, op) {
+  if (f.kind === "set") return t(op === "in" ? "op_has_any" : "op_has_none");
+  return t("op_" + op);
+}
+function specForRequest() {
+  return {
+    target: filterState.target, match: filterState.match, q: filterState.q,
+    criteria: filterState.criteria.filter(c => c.field),
+  };
+}
+
 async function renderHouseholds() {
   const view = document.getElementById("view");
+  view.innerHTML = `<p class="muted">${esc(t("loading"))}</p>`;
+  try { await loadFilterMeta(); } catch (e) { view.innerHTML = `<div class="err">${esc(e.message)}</div>`; return; }
+  // Basic search (name / NIC / house no) is the everyday tool and stays up front.
+  // The criteria filter lives behind "Advanced search", which opens it in a popup;
+  // while conditions are applied a small bar above the results says so.
   view.innerHTML = `
     <div class="toolbar">
-      <div class="field grow"><label>${esc(t("search"))}</label><input id="q" placeholder="${esc(t("search_ph"))}"></div>
-      <div class="field"><label>${esc(t("village"))}</label><input id="qvillage"></div>
-      <button class="btn sec" id="qgo">${esc(t("search"))}</button>
+      <div class="seg" role="tablist">
+        <button class="${filterState.target === "households" ? "on" : ""}" data-target="households">${esc(t("households"))}</button>
+        <button class="${filterState.target === "people" ? "on" : ""}" data-target="people">${esc(t("people"))}</button>
+      </div>
+      <div class="field grow"><input id="q" placeholder="${esc(t("search_ph"))}" value="${esc(filterState.q)}"></div>
+      <button class="btn" id="qgo">${esc(t("search"))}</button>
+      <button class="btn link" id="advOpen">${esc(t("advanced_search"))}<span class="adv-count" id="advCount"></span></button>
       <div class="spacer"></div>
       <button class="btn" id="newhh">+ ${esc(t("new_household"))}</button>
     </div>
+    <div class="adv-bar" id="advBar" style="display:none">
+      <span id="advSummary"></span>
+      <button class="btn link sm" id="advEdit">${esc(t("edit"))}</button>
+      <button class="btn link sm" id="advClear">${esc(t("clear_filter"))}</button>
+    </div>
+    <div class="result-bar">
+      <strong id="resCount"></strong><span class="muted" id="resNote"></span>
+      <span class="spacer"></span>
+      <button class="btn sec sm" id="expCsv">${esc(t("export_csv"))}</button>
+      <button class="btn sec sm" id="expPdf">${esc(t("export_pdf"))}</button>
+    </div>
     <div id="hhlist"><p class="muted">${esc(t("loading"))}</p></div>`;
 
+  const activeCount = () => filterState.criteria.filter(c => c.field).length;
+  const drawAdvState = () => {
+    const n = activeCount();
+    view.querySelector("#advCount").textContent = n ? String(n) : "";
+    view.querySelector("#advCount").style.display = n ? "" : "none";
+    view.querySelector("#advBar").style.display = n ? "" : "none";
+    view.querySelector("#advSummary").textContent = t("adv_active").replace("{n}", n) +
+      (n > 1 ? " · " + t(filterState.match === "any" ? "match_any" : "match_all") : "");
+  };
+
   const load = async () => {
-    const params = new URLSearchParams();
-    if (val("#q")) params.set("q", val("#q"));
-    if (val("#qvillage")) params.set("village", val("#qvillage"));
-    const rows = await api("GET", "/api/households?" + params.toString());
+    filterState.q = val("#q");
+    drawAdvState();
     const box = document.getElementById("hhlist");
-    if (!rows.length) { box.innerHTML = `<div class="card"><div class="empty">${esc(t("no_results"))}</div></div>`; return; }
-    box.innerHTML = `<table><thead><tr>
-        <th>${esc(t("head_name"))}</th><th>${esc(t("household_number"))}</th><th>${esc(t("village"))}</th>
-        <th>${esc(t("phone_mobile"))}</th><th>${esc(t("member_count"))}</th></tr></thead>
-      <tbody>${rows.map(r => `<tr data-id="${esc(r.id)}">
-        <td>${esc(r.head_name) || "—"}</td><td>${esc(r.household_number) || "—"}</td><td>${esc(r.village) || "—"}</td>
-        <td>${esc(r.phone_mobile) || "—"}</td><td><span class="pill">${r.member_count}</span></td></tr>`).join("")}</tbody></table>`;
+    let res;
+    try { res = await api("POST", "/api/filter?lang=" + state.lang, specForRequest()); }
+    catch (e) { box.innerHTML = `<div class="err">${esc(e.message)}</div>`; return; }
+    const unit = res.target === "people" ? t("people") : t("households");
+    view.querySelector("#resCount").textContent = `${t("results")}: ${res.total} ${unit.toLowerCase()}`;
+    view.querySelector("#resNote").textContent = res.total > res.shown
+      ? " · " + t("showing_first").replace("{n}", res.shown).replace("{total}", res.total) : "";
+    if (!res.rows.length) {
+      const msg = activeCount() || filterState.q ? t("no_matches") : t("no_results");
+      box.innerHTML = `<div class="card"><div class="empty">${esc(msg)}</div></div>`; return;
+    }
+    box.innerHTML = `<div class="table-wrap"><table><thead><tr>${res.columns.map(c => `<th>${esc(c.label)}</th>`).join("")}</tr></thead>
+      <tbody>${res.rows.map((r, i) => `<tr data-id="${esc(res.household_ids[i])}">${r.map((v, j) =>
+        `<td>${res.columns[j].key === "member_count" ? `<span class="pill">${esc(v)}</span>` : (esc(v) || "—")}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
     box.querySelectorAll("tr[data-id]").forEach(tr => tr.onclick = () => { state.view = { name: "household", id: tr.dataset.id }; renderCurrent(); });
   };
-  root.querySelector("#qgo").onclick = load;
-  root.querySelector("#q").addEventListener("keydown", e => { if (e.key === "Enter") load(); });
-  root.querySelector("#newhh").onclick = () => { state.view = { name: "household", id: null }; renderCurrent(); };
+
+  view.querySelectorAll(".seg button").forEach(b => b.onclick = () => {
+    filterState.target = b.dataset.target;
+    view.querySelectorAll(".seg button").forEach(x => x.classList.toggle("on", x === b));
+    load();
+  });
+  view.querySelector("#qgo").onclick = load;
+  view.querySelector("#q").addEventListener("keydown", e => { if (e.key === "Enter") load(); });
+  view.querySelector("#newhh").onclick = () => { state.view = { name: "household", id: null }; renderCurrent(); };
+  view.querySelector("#advOpen").onclick = () => advancedSearchModal(load);
+  view.querySelector("#advEdit").onclick = () => advancedSearchModal(load);
+  view.querySelector("#advClear").onclick = () => { filterState.criteria = []; filterState.match = "all"; load(); };
+
+  // exports use the exact same spec as the list on screen
+  const exportURL = (path, extra) => {
+    filterState.q = val("#q");
+    return path + "?lang=" + encodeURIComponent(state.lang) + (extra || "") + "&spec=" + encodeURIComponent(JSON.stringify(specForRequest()));
+  };
+  view.querySelector("#expCsv").onclick = () => {
+    const a = document.createElement("a");
+    a.href = exportURL("/export/filter.csv"); a.download = "";
+    document.body.appendChild(a); a.click(); a.remove();
+  };
+  view.querySelector("#expPdf").onclick = () => window.open(exportURL("/report/filter", "&print=1"), "_blank", "noopener");
+
   load();
+}
+
+// Advanced search popup: build criteria on a draft copy, so Cancel leaves the
+// list as it was; Apply commits the draft and reloads the list (onApply).
+async function advancedSearchModal(onApply) {
+  const copy = c => ({ field: c.field, op: c.op, value: c.value || "", value2: c.value2 || "", values: (c.values || []).slice() });
+  const draft = { match: filterState.match, criteria: filterState.criteria.map(copy) };
+  if (!draft.criteria.length) draft.criteria.push(copy({ field: "", op: "" }));
+  const saved = await api("GET", "/api/saved-filters").catch(() => []);
+
+  const bg = document.createElement("div");
+  bg.className = "modal-bg";
+  bg.innerHTML = `<div class="modal wide filter-card">
+    <div class="section-sub"><h2 style="margin:0;flex:1">${esc(t("advanced_search"))}</h2>
+      <select id="savedSel" class="auto">
+        <option value="">${esc(t("saved_filters"))}${saved.length ? ` (${saved.length})` : ""}</option>
+        ${saved.map(s => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join("")}
+      </select>
+      <button class="btn danger sm" id="savedDel" title="${esc(t("delete"))}" style="display:none">${esc(t("delete"))}</button>
+    </div>
+    <p class="muted" style="margin:.4rem 0 .8rem">${esc(t("filter_help"))}</p>
+    <div id="critRows"></div>
+    <datalist id="villageList">${(filterMeta.villages || []).map(v => `<option value="${esc(v)}">`).join("")}</datalist>
+    <div class="filter-actions">
+      <button class="btn sec sm" id="addCrit">+ ${esc(t("add_condition"))}</button>
+      <select id="matchSel" class="auto">
+        <option value="all" ${draft.match === "all" ? "selected" : ""}>${esc(t("match_all"))}</option>
+        <option value="any" ${draft.match === "any" ? "selected" : ""}>${esc(t("match_any"))}</option>
+      </select>
+    </div>
+    <div class="row-actions">
+      <button class="btn link" id="clearCrit">${esc(t("clear_filter"))}</button>
+      <button class="btn sec" id="saveCrit">${esc(t("save_filter"))}</button>
+      <span class="spacer"></span>
+      <button class="btn sec" id="advCancel">${esc(t("cancel"))}</button>
+      <button class="btn" id="applyCrit">${esc(t("apply_filter"))}</button>
+    </div></div>`;
+  document.body.appendChild(bg);
+
+  const rowsBox = bg.querySelector("#critRows");
+  const drawRows = () => {
+    rowsBox.innerHTML = draft.criteria.map((c, i) => critRowHTML(c, i)).join("");
+    rowsBox.querySelectorAll(".crit-row").forEach(row => wireCritRow(row, draft.criteria, drawRows));
+  };
+  drawRows();
+
+  const close = () => { bg.remove(); document.removeEventListener("keydown", onKey); };
+  const onKey = e => { if (e.key === "Escape") close(); };
+  document.addEventListener("keydown", onKey);
+  bg.onclick = e => { if (e.target === bg) close(); };
+  bg.querySelector("#advCancel").onclick = close;
+  bg.querySelector("#addCrit").onclick = () => { draft.criteria.push(copy({ field: "", op: "" })); drawRows(); };
+  bg.querySelector("#matchSel").onchange = e => { draft.match = e.target.value; };
+  bg.querySelector("#clearCrit").onclick = () => {
+    draft.criteria = [copy({ field: "", op: "" })]; draft.match = "all";
+    bg.querySelector("#matchSel").value = "all"; bg.querySelector("#savedSel").value = "";
+    bg.querySelector("#savedDel").style.display = "none";
+    drawRows();
+  };
+  bg.querySelector("#applyCrit").onclick = () => {
+    filterState.criteria = draft.criteria.filter(c => c.field);
+    filterState.match = draft.match;
+    close(); onApply();
+  };
+
+  // saved filters load into the draft; Apply runs them
+  const savedSel = bg.querySelector("#savedSel"), savedDel = bg.querySelector("#savedDel");
+  savedSel.onchange = () => {
+    const s = saved.find(x => x.id === savedSel.value);
+    savedDel.style.display = s ? "" : "none";
+    if (!s) return;
+    let spec = {};
+    try { spec = JSON.parse(s.spec); } catch (e) {}
+    filterState.target = spec.target === "people" ? "people" : "households";
+    document.querySelectorAll("#view .seg button").forEach(x => x.classList.toggle("on", x.dataset.target === filterState.target));
+    if (spec.q !== undefined) { filterState.q = spec.q || ""; const q = document.getElementById("q"); if (q) q.value = filterState.q; }
+    draft.match = spec.match === "any" ? "any" : "all";
+    draft.criteria = (spec.criteria || []).map(copy);
+    if (!draft.criteria.length) draft.criteria.push(copy({ field: "", op: "" }));
+    bg.querySelector("#matchSel").value = draft.match;
+    drawRows();
+  };
+  savedDel.onclick = async () => {
+    if (!savedSel.value || !confirm(t("delete_saved_filter"))) return;
+    try {
+      await api("DELETE", "/api/saved-filters/" + savedSel.value);
+      close(); advancedSearchModal(onApply);
+    } catch (e) { toast(e.message); }
+  };
+  bg.querySelector("#saveCrit").onclick = async () => {
+    const cur = saved.find(x => x.id === savedSel.value);
+    const name = (prompt(t("filter_name_prompt"), cur ? cur.name : "") || "").trim();
+    if (!name) return;
+    filterState.q = val("#q");
+    const spec = { target: filterState.target, match: draft.match, q: filterState.q, criteria: draft.criteria.filter(c => c.field) };
+    try {
+      await api("POST", "/api/saved-filters", { name, spec });
+      toast(t("filter_saved"));
+      const fresh = await api("GET", "/api/saved-filters").catch(() => saved);
+      saved.splice(0, saved.length, ...fresh);
+      savedSel.innerHTML = `<option value="">${esc(t("saved_filters"))} (${saved.length})</option>` +
+        saved.map(s => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join("");
+      const mine = saved.find(s => s.name === name);
+      if (mine) { savedSel.value = mine.id; savedDel.style.display = ""; }
+    } catch (e) { toast(e.message); }
+  };
+}
+
+// close an open multi-select when clicking anywhere else
+document.addEventListener("click", e => {
+  document.querySelectorAll("details.multi[open]").forEach(d => { if (!d.contains(e.target)) d.removeAttribute("open"); });
+});
+
+function critRowHTML(c, i) {
+  const fields = filterMeta.fields || [];
+  const group = (lvl, label) => `<optgroup label="${esc(label)}">${fields.filter(f => f.level === lvl).map(f =>
+    `<option value="${esc(f.key)}" ${f.key === c.field ? "selected" : ""}>${esc(t(f.label))}</option>`).join("")}</optgroup>`;
+  const f = filterField(c.field);
+  let opSel = "", valHTML = "";
+  if (f) {
+    if (!f.ops.includes(c.op)) c.op = f.ops[0];
+    opSel = `<select class="c-op">${f.ops.map(o => `<option value="${o}" ${o === c.op ? "selected" : ""}>${esc(opLabel(f, o))}</option>`).join("")}</select>`;
+    valHTML = critValueHTML(f, c);
+  }
+  return `<div class="crit-row" data-i="${i}">
+    <select class="c-field"><option value="">${esc(t("choose_field"))}</option>${group("person", t("person_fields"))}${group("hh", t("household_fields"))}</select>
+    ${opSel}<div class="c-val">${valHTML}</div>
+    <button class="btn danger sm c-del" title="${esc(t("delete"))}">✕</button></div>`;
+}
+
+function critValueHTML(f, c) {
+  const op = c.op;
+  if (["empty", "not_empty", "yes", "no"].includes(op)) return "";
+  if (f.kind === "text") {
+    return `<input class="c-v1" value="${esc(c.value)}" ${f.key === "village" ? 'list="villageList"' : ""}>`;
+  }
+  if (f.kind === "number") {
+    const one = n => `<input type="number" min="0" class="c-v${n}" value="${esc(n === 1 ? c.value : c.value2)}">`;
+    return op === "between" ? `${one(1)}<span class="muted">${esc(t("and"))}</span>${one(2)}` : one(1);
+  }
+  const opts = fieldOptions(f);
+  if (op === "in" || op === "not_in") {
+    const chosen = new Set(c.values || []);
+    const summary = opts.filter(o => chosen.has(o.code)).map(o => o.name).join(", ") || t("select_values");
+    return `<details class="multi"><summary>${esc(summary)}</summary><div class="multi-list">${opts.map(o =>
+      `<label><input type="checkbox" value="${esc(o.code)}" ${chosen.has(o.code) ? "checked" : ""}> ${esc(o.name)}</label>`).join("")}</div></details>`;
+  }
+  // ordinal single-value comparisons (income bracket / education)
+  const sel = (n, v) => `<select class="c-v${n}"><option value=""></option>${opts.map(o =>
+    `<option value="${esc(o.code)}" ${o.code === v ? "selected" : ""}>${esc(o.name)}</option>`).join("")}</select>`;
+  return op === "between" ? `${sel(1, c.value)}<span class="muted">${esc(t("and"))}</span>${sel(2, c.value2)}` : sel(1, c.value);
+}
+
+function wireCritRow(row, list, redraw) {
+  const c = list[Number(row.dataset.i)];
+  row.querySelector(".c-field").onchange = e => { c.field = e.target.value; c.op = ""; c.value = ""; c.value2 = ""; c.values = []; redraw(); };
+  const op = row.querySelector(".c-op");
+  if (op) op.onchange = e => { c.op = e.target.value; redraw(); };
+  const v1 = row.querySelector(".c-v1"), v2 = row.querySelector(".c-v2");
+  if (v1) v1.oninput = v1.onchange = e => { c.value = e.target.value; };
+  if (v2) v2.oninput = v2.onchange = e => { c.value2 = e.target.value; };
+  const multi = row.querySelector(".multi");
+  if (multi) multi.querySelectorAll("input").forEach(cb => cb.onchange = () => {
+    c.values = Array.from(multi.querySelectorAll("input:checked")).map(x => x.value);
+    const names = Array.from(multi.querySelectorAll("input:checked")).map(x => x.parentElement.textContent.trim());
+    multi.querySelector("summary").textContent = names.join(", ") || t("select_values");
+  });
+  row.querySelector(".c-del").onclick = () => { list.splice(Number(row.dataset.i), 1); redraw(); };
 }
 
 // ---------- household detail / edit ----------
@@ -829,6 +1100,7 @@ async function renderSettings() {
       <div class="stat"><div class="n">${cfg.audit_log_count}</div><div class="l">${esc(t("audit_log_entries"))}</div></div>
       <div class="stat"><div class="n">${(cfg.archives || []).length}</div><div class="l">${esc(t("archived_files"))}</div></div>
     </div>
+    <div class="card" id="myDivisionsCard"></div>
     <div class="card" id="issuesCard"></div>
     <div class="card">
       <h2>${esc(t("log_retention"))}</h2>
@@ -873,7 +1145,74 @@ async function renderSettings() {
   let deb;
   view.querySelector("#f_q").oninput = e => { logFilter.q = e.target.value; clearTimeout(deb); deb = setTimeout(reload, 250); };
   loadLogTable(view);
+  renderMyDivisionsCard(view);
   renderIssuesCard(view);
+}
+
+// ---------- settings: my GN divisions (add / remove after setup) ----------
+function renderMyDivisionsCard(view) {
+  const el = view.querySelector("#myDivisionsCard");
+  if (!el) return;
+  const many = state.myDivisions.length > 1;
+  el.innerHTML = `
+    <h2>${esc(t("my_divisions"))}</h2>
+    <p class="muted">${esc(t("my_divisions_help"))}</p>
+    <table><thead><tr><th>${esc(t("gn_division"))}</th><th>${esc(t("ds_division"))}</th><th></th></tr></thead>
+    <tbody>${state.myDivisions.map(d => `<tr>
+      <td><strong>${esc(divLabel(d))}</strong>${d.id === state.activeDivision ? ` <span class="badge badge-info">${esc(t("current_division"))}</span>` : ""}</td>
+      <td>${esc(dsLabel(d))}</td>
+      <td class="row-actions" style="justify-content:flex-end;margin:0">
+        ${d.id !== state.activeDivision ? `<button class="btn sec sm" data-switch="${esc(d.id)}">${esc(t("switch_to"))}</button>` : ""}
+        ${many && d.id !== state.activeDivision ? `<button class="btn sec sm danger" data-remove="${esc(d.id)}">${esc(t("remove_division"))}</button>` : ""}
+      </td></tr>`).join("")}</tbody></table>
+    <div class="row-actions" style="justify-content:flex-start"><button class="btn" id="md_add">+ ${esc(t("add_division"))}</button></div>`;
+  el.querySelector("#md_add").onclick = () => addDivisionModal();
+  el.querySelectorAll("[data-switch]").forEach(b => b.onclick = async () => {
+    try { await setActiveDivision(b.dataset.switch); state.view = { name: "settings" }; renderApp(); } catch (e) { toast(e.message); }
+  });
+  el.querySelectorAll("[data-remove]").forEach(b => b.onclick = async () => {
+    const d = state.myDivisions.find(x => x.id === b.dataset.remove);
+    if (!confirm(t("remove_division_confirm").replace("{name}", divLabel(d)))) return;
+    try {
+      await api("DELETE", "/api/my-divisions/" + encodeURIComponent(b.dataset.remove));
+      state.myDivisions = await api("GET", "/api/my-divisions");
+      toast(t("division_removed"));
+      renderApp();
+    } catch (e) { toast(e.message); }
+  });
+}
+
+// Dialog to take on another GN division after setup. Reachable from
+// Settings → My divisions and from the division switcher.
+function addDivisionModal() {
+  const bg = document.createElement("div");
+  bg.className = "modal-bg";
+  bg.innerHTML = `<div class="modal wide">
+    <h2>${esc(t("add_division"))}</h2>
+    <p class="muted">${esc(t("add_division_help"))}</p>
+    <div id="ad_err"></div>
+    ${divisionCascadeHTML("ad")}
+    <label class="check"><input type="checkbox" id="ad_switch" checked> ${esc(t("switch_now"))}</label>
+    <div class="row-actions"><button class="btn sec" id="ad_cancel">${esc(t("cancel"))}</button><button class="btn" id="ad_save">${esc(t("add_division"))}</button></div></div>`;
+  document.body.appendChild(bg);
+  const gn = wireDivisionCascade(bg, "ad");
+  bg.querySelector("#ad_cancel").onclick = () => bg.remove();
+  bg.onclick = e => { if (e.target === bg) bg.remove(); };
+  bg.querySelector("#ad_save").onclick = async () => {
+    const err = bg.querySelector("#ad_err");
+    if (!gn.value) { err.innerHTML = `<div class="err">${esc(t("pick_gn_division"))}</div>`; return; }
+    if (state.myDivisions.some(d => d.id === gn.value)) { err.innerHTML = `<div class="err">${esc(t("division_already_added"))}</div>`; return; }
+    try {
+      const res = await api("POST", "/api/my-divisions", { gn_division_id: gn.value, make_active: bg.querySelector("#ad_switch").checked });
+      state.myDivisions = await api("GET", "/api/my-divisions");
+      const switched = res.active_division && res.active_division !== state.activeDivision;
+      state.activeDivision = res.active_division || state.activeDivision;
+      bg.remove();
+      toast(t("division_added"));
+      if (switched || !state.view || !state.view.name) state.view = { name: "dashboard" };
+      renderApp();
+    } catch (e) { err.innerHTML = `<div class="err">${esc(e.message)}</div>`; }
+  };
 }
 
 async function loadLogTable(view) {
@@ -898,20 +1237,35 @@ async function loadLogTable(view) {
 }
 
 // ---------- office inventory ----------
-const invFilter = { division: "", q: "" };
+// Two kinds of item: consumables (counted stock moved in/out) and fixed assets
+// (each physical unit recorded on its own, with condition, location and history).
+const invFilter = { division: "", q: "", kind: "" };
+const ASSET_CONDITIONS = ["good", "fair", "needs_repair", "unusable"];
+const ASSET_STATUSES = ["in_use", "in_store", "lent", "disposed"];
+const ASSET_SOURCES = ["purchased", "ds_office", "donated", "other"];
+const INV_CATEGORIES = ["cat_stationery", "cat_electrical", "cat_furniture", "cat_equipment", "cat_signage", "cat_cleaning"];
+const condBadge = { good: "badge-resolved", fair: "badge-info", needs_repair: "badge-warn", unusable: "badge-error" };
 
 async function renderInventory() {
   const view = document.getElementById("view");
+  const seg = [["", t("all")], ["consumable", t("kind_consumables")], ["asset", t("kind_assets")]];
   view.innerHTML = `
     <div class="card">
       <div class="section-sub"><h2>${esc(t("inventory"))}</h2><button class="btn sec sm" id="inv_add">+ ${esc(t("add_item"))}</button></div>
       <div class="toolbar">
-        <div class="field grow"><label>${esc(t("search"))}</label><input id="inv_q" value="${esc(invFilter.q)}" placeholder="${esc(t("item_name"))}…"></div>
+        <div class="field"><label>${esc(t("item_kind"))}</label><div class="seg" id="inv_kind">${seg.map(([k, l]) =>
+          `<button type="button" data-k="${k}" class="${invFilter.kind === k ? "on" : ""}">${esc(l)}</button>`).join("")}</div></div>
+        <div class="field grow"><label>${esc(t("search"))}</label><input id="inv_q" value="${esc(invFilter.q)}" placeholder="${esc(t("item_name"))}, ${esc(t("asset_tag"))}…"></div>
       </div>
       <div id="invTable"></div>
     </div>`;
   let deb;
   view.querySelector("#inv_q").oninput = e => { invFilter.q = e.target.value; clearTimeout(deb); deb = setTimeout(() => loadInventory(view), 250); };
+  view.querySelectorAll("#inv_kind button").forEach(b => b.onclick = () => {
+    invFilter.kind = b.dataset.k;
+    view.querySelectorAll("#inv_kind button").forEach(x => x.classList.toggle("on", x === b));
+    loadInventory(view);
+  });
   view.querySelector("#inv_add").onclick = () => itemModal(null);
   loadInventory(view);
 }
@@ -922,27 +1276,37 @@ async function loadInventory(view) {
   const qs = new URLSearchParams();
   if (invFilter.division) qs.set("division", invFilter.division);
   if (invFilter.q) qs.set("q", invFilter.q);
+  if (invFilter.kind) qs.set("kind", invFilter.kind);
   const items = await api("GET", "/api/inventory?" + qs.toString()).catch(() => []);
-  const multi = false; // workspace mode: one division at a time, so no division column
   el.innerHTML = `<table><thead><tr>
-      <th>${esc(t("item_name"))}</th><th>${esc(t("category"))}</th><th>${esc(t("unit"))}</th>
-      <th>${esc(t("quantity"))}</th>${multi ? `<th>${esc(t("gn_division"))}</th>` : ""}<th></th></tr></thead>
+      <th>${esc(t("item_name"))}</th><th>${esc(t("item_kind"))}</th><th>${esc(t("category"))}</th>
+      <th>${esc(t("quantity"))}</th><th></th></tr></thead>
     <tbody>${items.length ? items.map(it => {
-      const low = it.min_quantity != null && Number(it.quantity) <= Number(it.min_quantity);
+      const asset = it.item_kind === "asset";
+      let qty;
+      if (asset) {
+        qty = `<strong>${esc(fmtNum(it.quantity))}</strong> ${esc(Number(it.quantity) === 1 ? t("unit_single") : t("units").toLowerCase())}` +
+          (Number(it.attention_count) > 0 ? ` <span class="badge badge-warn">${esc(it.attention_count)} · ${esc(t("cond_needs_repair"))}</span>` : "");
+      } else {
+        const low = it.min_quantity != null && Number(it.quantity) <= Number(it.min_quantity);
+        qty = `<strong>${esc(fmtNum(it.quantity))}</strong> ${esc(it.unit || "")}${low ? ` <span class="badge badge-warn">${esc(t("low_stock"))}</span>` : ""}`;
+      }
       return `<tr>
         <td>${esc(it.name)}</td>
+        <td><span class="badge ${asset ? "badge-acknowledged" : "badge-info"}">${esc(t(asset ? "kind_asset" : "kind_consumable"))}</span></td>
         <td>${esc(it.category) || "—"}</td>
-        <td>${esc(it.unit) || "—"}</td>
-        <td><strong>${esc(fmtNum(it.quantity))}</strong>${low ? ` <span class="badge badge-warn">${esc(t("low_stock"))}</span>` : ""}</td>
-        ${multi ? `<td>${esc((it.gn_code ? it.gn_code + " · " : "") + it.division_name)}</td>` : ""}
-        <td style="text-align:right">
-          <button class="btn sec sm" data-mov="${esc(it.id)}">${esc(t("movements"))}</button>
+        <td>${qty}</td>
+        <td style="text-align:right;white-space:nowrap">
+          ${asset ? `<button class="btn sec sm" data-units="${esc(it.id)}">${esc(t("units"))}</button>`
+                  : `<button class="btn sec sm" data-mov="${esc(it.id)}">${esc(t("movements"))}</button>`}
           <button class="btn sec sm" data-edit="${esc(it.id)}">${esc(t("edit"))}</button>
           <button class="btn danger sm" data-del="${esc(it.id)}">${esc(t("delete"))}</button></td></tr>`;
     }).join("")
-      : `<tr><td colspan="${multi ? 6 : 5}" class="empty">${esc(t("no_items"))}</td></tr>`}</tbody></table>`;
-  el.querySelectorAll("[data-mov]").forEach(b => b.onclick = () => movementsModal(items.find(i => i.id === b.dataset.mov)));
-  el.querySelectorAll("[data-edit]").forEach(b => b.onclick = () => itemModal(items.find(i => i.id === b.dataset.edit)));
+      : `<tr><td colspan="5" class="empty">${esc(t("no_items"))}</td></tr>`}</tbody></table>`;
+  const find = id => items.find(i => i.id === id);
+  el.querySelectorAll("[data-mov]").forEach(b => b.onclick = () => movementsModal(find(b.dataset.mov)));
+  el.querySelectorAll("[data-units]").forEach(b => b.onclick = () => unitsModal(find(b.dataset.units)));
+  el.querySelectorAll("[data-edit]").forEach(b => b.onclick = () => itemModal(find(b.dataset.edit)));
   el.querySelectorAll("[data-del]").forEach(b => b.onclick = async () => {
     if (!confirm(t("confirm_delete"))) return;
     await api("DELETE", "/api/inventory/" + b.dataset.del);
@@ -952,47 +1316,241 @@ async function loadInventory(view) {
 
 function fmtNum(n) { n = Number(n) || 0; return Number.isInteger(n) ? String(n) : n.toFixed(2).replace(/\.?0+$/, ""); }
 
+function optionsHTML(values, prefix, current, blank) {
+  return (blank ? `<option value="">—</option>` : "") +
+    values.map(v => `<option value="${v}" ${v === current ? "selected" : ""}>${esc(t(prefix + v))}</option>`).join("");
+}
+
 function itemModal(it) {
   it = it || {};
   const isNew = !it.id;
+  let kind = it.item_kind || (invFilter.kind || "consumable");
+  const kindLocked = !isNew && (Number(it.txn_count) > 0 || Number(it.unit_count) > 0);
   const bg = document.createElement("div");
   bg.className = "modal-bg";
   bg.innerHTML = `<div class="modal">
     <h2>${esc(isNew ? t("add_item") : t("edit"))}</h2>
+    <div class="field"><label>${esc(t("item_kind"))}</label>
+      <div class="seg" id="i_kind">${["consumable", "asset"].map(k =>
+        `<button type="button" data-k="${k}" ${kindLocked && k !== kind ? "disabled" : ""}>${esc(t("kind_" + k))}</button>`).join("")}</div>
+      <p class="muted" id="i_kind_hint" style="margin:.4rem 0 0"></p></div>
+    <datalist id="inv_cats">${INV_CATEGORIES.map(c => `<option value="${esc(t(c))}">`).join("")}</datalist>
     <div class="grid g2">
       <div class="field"><label>${esc(t("item_name"))} *</label><input id="i_name" value="${esc(it.name)}"></div>
-      <div class="field"><label>${esc(t("category"))}</label><input id="i_cat" value="${esc(it.category)}"></div>
-      <div class="field"><label>${esc(t("unit"))}</label><input id="i_unit" value="${esc(it.unit)}" placeholder="${esc(t("unit_hint"))}"></div>
-      <div class="field"><label>${esc(t("reorder_level"))}</label><input id="i_min" type="number" step="any" value="${esc(it.min_quantity)}"></div>
-      ${isNew ? `<div class="field"><label>${esc(t("opening_quantity"))}</label><input id="i_open" type="number" step="any" value=""></div>` : ""}
+      <div class="field"><label>${esc(t("category"))}</label><input id="i_cat" list="inv_cats" value="${esc(it.category)}"></div>
+      <div class="field k-cons"><label>${esc(t("unit"))}</label><input id="i_unit" value="${esc(it.unit)}" placeholder="${esc(t("unit_hint"))}"></div>
+      <div class="field k-cons"><label>${esc(t("reorder_level"))}</label><input id="i_min" type="number" step="any" value="${esc(it.min_quantity)}"></div>
+      ${isNew ? `<div class="field k-cons"><label>${esc(t("opening_quantity"))}</label><input id="i_open" type="number" step="any" value=""></div>
+      <div class="field k-asset"><label>${esc(t("num_units"))}</label><input id="i_units" type="number" min="0" max="500" step="1" value="1"></div>
+      <div class="field k-asset"><label>${esc(t("location"))}</label><input id="i_loc" placeholder="${esc(t("location_hint"))}"></div>
+      <div class="field k-asset"><label>${esc(t("source"))}</label><select id="i_src">${optionsHTML(ASSET_SOURCES, "src_", "", true)}</select></div>
+      <div class="field k-asset"><label>${esc(t("acquired_date"))}</label><input id="i_acq" type="date"></div>
+      <p class="muted k-asset" style="grid-column:1/-1;margin:0">${esc(t("add_several_hint"))}</p>` : ""}
       <div class="field" style="grid-column:1/-1"><label>${esc(t("notes"))}</label><input id="i_notes" value="${esc(it.notes)}"></div>
     </div>
+    ${kindLocked ? `<p class="muted">${esc(t("kind_locked"))}</p>` : ""}
     <div class="row-actions"><button class="btn sec" id="i_cancel">${esc(t("cancel"))}</button><button class="btn" id="i_save">${esc(t("save"))}</button></div></div>`;
   document.body.appendChild(bg);
+  const applyKind = () => {
+    bg.querySelectorAll("#i_kind button").forEach(b => b.classList.toggle("on", b.dataset.k === kind));
+    bg.querySelectorAll(".k-cons").forEach(e => e.style.display = kind === "consumable" ? "" : "none");
+    bg.querySelectorAll(".k-asset").forEach(e => e.style.display = kind === "asset" ? "" : "none");
+    bg.querySelector("#i_kind_hint").textContent = t("kind_" + kind + "_hint");
+  };
+  bg.querySelectorAll("#i_kind button").forEach(b => b.onclick = () => { if (!b.disabled) { kind = b.dataset.k; applyKind(); } });
+  applyKind();
   bg.querySelector("#i_cancel").onclick = () => bg.remove();
   bg.onclick = e => { if (e.target === bg) bg.remove(); };
   bg.querySelector("#i_save").onclick = async () => {
     const q = s => { const e = bg.querySelector(s); return e ? e.value.trim() : ""; };
     const minV = q("#i_min");
+    const cons = kind === "consumable";
     try {
       if (isNew) {
         const body = {
-          gn_division_id: state.activeDivision, name: q("#i_name"),
-          category: q("#i_cat"), unit: q("#i_unit"), notes: q("#i_notes"),
-          min_quantity: minV === "" ? null : Number(minV),
-          opening_quantity: q("#i_open") === "" ? 0 : Number(q("#i_open")),
+          gn_division_id: state.activeDivision, item_kind: kind, name: q("#i_name"),
+          category: q("#i_cat"), notes: q("#i_notes"),
         };
         if (!body.name) return toast(t("item_name"));
-        await api("POST", "/api/inventory", body);
-      } else {
-        await api("PUT", "/api/inventory/" + it.id, {
-          name: q("#i_name"), category: q("#i_cat"), unit: q("#i_unit"), notes: q("#i_notes"),
-          min_quantity: minV === "" ? null : Number(minV),
-        });
+        if (cons) {
+          Object.assign(body, { unit: q("#i_unit"), min_quantity: minV === "" ? null : Number(minV),
+            opening_quantity: q("#i_open") === "" ? 0 : Number(q("#i_open")) });
+        } else {
+          Object.assign(body, { units: q("#i_units") === "" ? 0 : parseInt(q("#i_units"), 10),
+            location: q("#i_loc"), source: q("#i_src"), acquired_date: q("#i_acq") });
+        }
+        const r = await api("POST", "/api/inventory", body);
+        bg.remove(); loadInventory(document.getElementById("view")); toast(t("saved"));
+        if (!cons) unitsModal(Object.assign({ id: r.id }, body));
+        return;
       }
+      const body = { item_kind: kind, name: q("#i_name"), category: q("#i_cat"), notes: q("#i_notes") };
+      if (cons) Object.assign(body, { unit: q("#i_unit"), min_quantity: minV === "" ? null : Number(minV) });
+      await api("PUT", "/api/inventory/" + it.id, body);
       bg.remove(); loadInventory(document.getElementById("view")); toast(t("saved"));
     } catch (e) { toast(e.message); }
   };
+}
+
+// ---- fixed-asset units ----
+async function unitsModal(it) {
+  let showDisposed = false;
+  const bg = document.createElement("div");
+  bg.className = "modal-bg";
+  bg.innerHTML = `<div class="modal wide">
+    <h2>${esc(t("units"))} — ${esc(it.name)}</h2>
+    <div class="toolbar">
+      <label class="check"><input type="checkbox" id="u_disp"> ${esc(t("show_disposed"))}</label>
+      <div class="grow"></div>
+      <button class="btn" id="u_add">+ ${esc(t("add_unit"))}</button>
+    </div>
+    <div id="u_list"></div>
+    <div class="row-actions"><button class="btn sec" id="u_close">${esc(t("back"))}</button></div></div>`;
+  document.body.appendChild(bg);
+  const close = () => { bg.remove(); loadInventory(document.getElementById("view")); };
+  bg.querySelector("#u_close").onclick = close;
+  bg.onclick = e => { if (e.target === bg) close(); };
+  const load = async () => {
+    const units = await api("GET", "/api/inventory/" + it.id + "/units" + (showDisposed ? "?disposed=1" : "")).catch(() => []);
+    bg.querySelector("#u_list").innerHTML = `<table><thead><tr>
+        <th>${esc(t("asset_tag"))}</th><th>${esc(t("asset_description"))}</th><th>${esc(t("serial_no"))}</th>
+        <th>${esc(t("location"))}</th><th>${esc(t("condition"))}</th><th>${esc(t("status"))}</th>
+        <th>${esc(t("acquired_date"))}</th><th></th></tr></thead>
+      <tbody>${units.length ? units.map(u => `<tr${u.status === "disposed" ? ' class="muted"' : ""}>
+          <td style="white-space:nowrap"><strong>${esc(u.asset_tag)}</strong></td>
+          <td>${esc(u.description) || "—"}</td>
+          <td>${esc(u.serial_no) || "—"}</td>
+          <td>${esc(u.location) || "—"}</td>
+          <td><span class="badge ${condBadge[u.condition] || ""}">${esc(t("cond_" + u.condition))}</span></td>
+          <td>${esc(t("st_" + u.status))}${u.status === "disposed" && u.disposed_date ? ` · ${esc(u.disposed_date)}` : ""}</td>
+          <td>${esc(u.acquired_date) || "—"}</td>
+          <td style="text-align:right;white-space:nowrap">
+            <button class="btn sec sm" data-hist="${esc(u.id)}">${esc(t("history"))}</button>
+            <button class="btn sec sm" data-uedit="${esc(u.id)}">${esc(t("edit"))}</button></td></tr>`).join("")
+        : `<tr><td colspan="8" class="empty">${esc(t("no_units"))}</td></tr>`}</tbody></table>`;
+    const find = id => units.find(u => u.id === id);
+    bg.querySelectorAll("[data-uedit]").forEach(b => b.onclick = () => unitModal(it, find(b.dataset.uedit), load));
+    bg.querySelectorAll("[data-hist]").forEach(b => b.onclick = () => unitHistoryModal(find(b.dataset.hist)));
+  };
+  bg.querySelector("#u_disp").onchange = e => { showDisposed = e.target.checked; load(); };
+  bg.querySelector("#u_add").onclick = () => unitModal(it, null, load);
+  load();
+}
+
+function unitModal(it, u, onSaved) {
+  const isNew = !u;
+  u = u || { condition: "good", status: "in_use" };
+  const bg = document.createElement("div");
+  bg.className = "modal-bg";
+  bg.innerHTML = `<div class="modal">
+    <h2>${esc(isNew ? t("add_unit") : t("edit_unit") + " · " + u.asset_tag)} — ${esc(it.name)}</h2>
+    <div class="grid g2">
+      ${isNew ? `<div class="field"><label>${esc(t("num_units"))}</label><input id="u_count" type="number" min="1" max="500" step="1" value="1"></div>` : ""}
+      <div class="field u-single"><label>${esc(t("asset_tag"))}</label><input id="u_tag" value="${esc(u.asset_tag)}" placeholder="${esc(isNew ? t("asset_tag_hint") : "")}"></div>
+      <div class="field u-single"><label>${esc(t("serial_no"))}</label><input id="u_serial" value="${esc(u.serial_no)}"></div>
+      <div class="field"><label>${esc(t("asset_description"))}</label><input id="u_desc" value="${esc(u.description)}"></div>
+      <div class="field"><label>${esc(t("location"))}</label><input id="u_loc" value="${esc(u.location)}" placeholder="${esc(t("location_hint"))}"></div>
+      <div class="field"><label>${esc(t("condition"))}</label><select id="u_cond">${optionsHTML(ASSET_CONDITIONS, "cond_", u.condition)}</select></div>
+      <div class="field"><label>${esc(t("status"))}</label><select id="u_status">${optionsHTML(ASSET_STATUSES, "st_", u.status)}</select></div>
+      <div class="field"><label>${esc(t("acquired_date"))}</label><input id="u_acq" type="date" value="${esc(u.acquired_date)}"></div>
+      <div class="field"><label>${esc(t("source"))}</label><select id="u_src">${optionsHTML(ASSET_SOURCES, "src_", u.source || "", true)}</select></div>
+      <div class="field"><label>${esc(t("asset_value"))}</label><input id="u_val" type="number" min="0" step="any" value="${esc(u.value)}"></div>
+      <div class="field u-disp" style="grid-column:1/-1"><label>${esc(t("disposal_note"))}</label><input id="u_dnote" value="${esc(u.disposal_note)}"></div>
+      <div class="field" style="grid-column:1/-1"><label>${esc(t("notes"))}</label><input id="u_notes" value="${esc(u.notes)}"></div>
+      ${isNew ? "" : `<div class="field"><label>${esc(t("change_date"))}</label><input id="u_edate" type="date"></div>
+      <div class="field"><label>${esc(t("history_note"))}</label><input id="u_enote"></div>`}
+    </div>
+    <p class="muted u-multi" style="display:none">${esc(t("add_several_hint"))}</p>
+    <div class="row-actions">
+      ${isNew ? "" : `<button class="btn danger" id="u_del" style="margin-right:auto">${esc(t("delete"))}</button>`}
+      <button class="btn sec" id="u_cancel">${esc(t("cancel"))}</button><button class="btn" id="u_save">${esc(t("save"))}</button></div></div>`;
+  document.body.appendChild(bg);
+  const q = s => { const e = bg.querySelector(s); return e ? e.value.trim() : ""; };
+  const sync = () => {
+    const many = isNew && Number(q("#u_count")) > 1;
+    bg.querySelectorAll(".u-single").forEach(e => e.style.display = many ? "none" : "");
+    bg.querySelector(".u-multi").style.display = many ? "" : "none";
+    bg.querySelector(".u-disp").style.display = q("#u_status") === "disposed" ? "" : "none";
+  };
+  if (isNew) bg.querySelector("#u_count").oninput = sync;
+  bg.querySelector("#u_status").onchange = sync;
+  sync();
+  bg.querySelector("#u_cancel").onclick = () => bg.remove();
+  bg.onclick = e => { if (e.target === bg) bg.remove(); };
+  if (!isNew) bg.querySelector("#u_del").onclick = async () => {
+    if (!confirm(t("confirm_delete"))) return;
+    try { await api("DELETE", "/api/inventory-units/" + u.id); bg.remove(); onSaved(); } catch (e) { toast(e.message); }
+  };
+  bg.querySelector("#u_save").onclick = async () => {
+    const val = q("#u_val");
+    const body = {
+      asset_tag: q("#u_tag"), serial_no: q("#u_serial"), description: q("#u_desc"), location: q("#u_loc"),
+      condition: q("#u_cond"), status: q("#u_status"), acquired_date: q("#u_acq"), source: q("#u_src"),
+      value: val === "" ? null : Number(val), notes: q("#u_notes"),
+      disposal_note: q("#u_status") === "disposed" ? q("#u_dnote") : "",
+    };
+    try {
+      if (isNew) {
+        body.count = parseInt(q("#u_count"), 10) || 1;
+        if (body.count > 1) { body.asset_tag = ""; body.serial_no = ""; }
+        await api("POST", "/api/inventory/" + it.id + "/units", body);
+      } else {
+        if (!body.asset_tag) return toast(t("asset_tag"));
+        body.event_date = q("#u_edate"); body.note = q("#u_enote");
+        await api("PUT", "/api/inventory-units/" + u.id, body);
+      }
+      bg.remove(); onSaved(); toast(t("saved"));
+    } catch (e) { toast(e.message); }
+  };
+}
+
+async function unitHistoryModal(u) {
+  const bg = document.createElement("div");
+  bg.className = "modal-bg";
+  bg.innerHTML = `<div class="modal wide">
+    <h2>${esc(t("history"))} — ${esc(u.asset_tag)}${u.description ? " · " + esc(u.description) : ""}</h2>
+    <div class="toolbar">
+      <div class="field"><label>${esc(t("movement_type"))}</label><select id="h_type">
+        ${["note", "inspected", "repaired"].map(k => `<option value="${k}">${esc(t("ev_" + k))}</option>`).join("")}</select></div>
+      <div class="field"><label>${esc(t("date"))}</label><input id="h_date" type="date"></div>
+      <div class="field grow"><label>${esc(t("notes"))}</label><input id="h_note"></div>
+      <button class="btn" id="h_add">${esc(t("log_event"))}</button>
+    </div>
+    <div id="h_list"></div>
+    <div class="row-actions"><button class="btn sec" id="h_close">${esc(t("back"))}</button></div></div>`;
+  document.body.appendChild(bg);
+  bg.querySelector("#h_close").onclick = () => bg.remove();
+  bg.onclick = e => { if (e.target === bg) bg.remove(); };
+  // "good → needs_repair" → localized labels
+  const word = w => {
+    w = w.trim();
+    for (const p of ["cond_", "st_", "src_"]) if (state.i18n[p + w]) return t(p + w);
+    return w;
+  };
+  const detail = d => d ? d.split("→").map(word).join(" → ") : "";
+  const load = async () => {
+    const evs = await api("GET", "/api/inventory-units/" + u.id + "/events").catch(() => []);
+    bg.querySelector("#h_list").innerHTML = `<table><thead><tr>
+        <th>${esc(t("date"))}</th><th>${esc(t("movement_type"))}</th><th></th><th>${esc(t("notes"))}</th><th>${esc(t("author"))}</th></tr></thead>
+      <tbody>${evs.length ? evs.map(e => `<tr>
+          <td>${esc(e.event_date)}</td>
+          <td>${esc(t("ev_" + e.event_type))}</td>
+          <td>${esc(detail(e.detail)) || "—"}</td>
+          <td>${esc(e.note) || "—"}</td>
+          <td>${esc(e.author) || "—"}</td></tr>`).join("")
+        : `<tr><td colspan="5" class="empty">—</td></tr>`}</tbody></table>`;
+  };
+  bg.querySelector("#h_add").onclick = async () => {
+    try {
+      await api("POST", "/api/inventory-units/" + u.id + "/events", {
+        event_type: bg.querySelector("#h_type").value, event_date: bg.querySelector("#h_date").value,
+        note: bg.querySelector("#h_note").value.trim(),
+      });
+      bg.querySelector("#h_note").value = "";
+      await load(); toast(t("saved"));
+    } catch (e) { toast(e.message); }
+  };
+  load();
 }
 
 async function movementsModal(it) {

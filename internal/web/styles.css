@@ -130,3 +130,39 @@ a.btn{display:inline-flex;align-items:center;text-decoration:none}
 .ws-item .ws-code{font-size:.72rem;font-weight:700;color:var(--fg-soft)}
 .ws-item .ws-name{font-size:1rem;font-weight:600;color:var(--fg)}
 .ws-item small{color:var(--fg-soft);font-size:.78rem}
+label.check{display:flex;align-items:center;gap:.45rem;margin-top:.8rem;font-size:.92rem;cursor:pointer}
+label.check input{width:auto;margin:0}
+
+/* households criteria filter */
+.seg{display:inline-flex;background:var(--surface-2);border-radius:9px;padding:3px;gap:2px}
+.seg button{background:transparent;color:var(--fg-soft);font-weight:600;padding:.4rem .8rem;border-radius:7px}
+.seg button.on{background:var(--surface);color:var(--accent);box-shadow:0 1px 3px rgba(0,0,0,.08)}
+select.auto{width:auto}
+.filter-card .section-sub{display:flex;gap:.5rem;align-items:center;margin-top:0}
+.filter-card .section-sub h3{flex:1}
+.crit-row{display:grid;grid-template-columns:minmax(170px,1.1fr) minmax(130px,.8fr) 2fr auto;gap:.5rem;align-items:center;margin-bottom:.5rem}
+.crit-row .c-val{display:flex;gap:.4rem;align-items:center}
+@media(max-width:760px){.crit-row{grid-template-columns:1fr}}
+.filter-actions{display:flex;gap:.5rem;align-items:center;flex-wrap:wrap;margin-top:.4rem}
+details.multi{position:relative;flex:1}
+details.multi summary{list-style:none;border:1px solid var(--line);border-radius:8px;padding:.5rem .6rem;background:var(--surface);
+  cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:.92rem}
+details.multi summary::-webkit-details-marker{display:none}
+details.multi[open] summary{outline:2px solid var(--accent);outline-offset:-1px}
+.multi-list{position:absolute;z-index:20;left:0;right:0;top:calc(100% + 4px);background:var(--surface);border:1px solid var(--line);
+  border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.12);max-height:260px;overflow:auto;padding:.4rem}
+.multi-list label{display:flex;gap:.45rem;align-items:center;font-weight:500;color:var(--fg);padding:.3rem .4rem;margin:0;border-radius:6px;font-size:.88rem}
+.multi-list label:hover{background:var(--surface-2)}
+.multi-list input{width:auto}
+.result-bar{display:flex;gap:.5rem;align-items:center;margin:.2rem 0 .6rem;flex-wrap:wrap}
+.table-wrap{overflow-x:auto}
+.seg button:disabled{opacity:.4;cursor:not-allowed}
+.toolbar label.check{margin:0 0 .5rem}
+tr.muted td{color:var(--fg-soft);opacity:.75}
+/* Households: basic search up front, criteria filter behind "Advanced search" */
+.btn.link{background:transparent;color:var(--accent);padding-left:.5rem;padding-right:.5rem;display:inline-flex;align-items:center;gap:.35rem}
+.btn.link:hover{background:var(--surface-2)}
+.adv-count{display:inline-block;min-width:1.3em;padding:0 .35em;border-radius:999px;background:var(--accent);color:#fff;font-size:.72rem;line-height:1.3em;text-align:center}
+.adv-bar{display:flex;gap:.3rem;align-items:center;flex-wrap:wrap;background:rgba(15,110,99,.08);border:1px solid rgba(15,110,99,.2);
+  color:var(--accent-d);border-radius:8px;padding:.3rem .4rem .3rem .8rem;margin:0 0 .6rem;font-size:.88rem;font-weight:600}
+.adv-bar #advSummary{margin-right:auto}

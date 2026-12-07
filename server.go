@@ -69,6 +69,8 @@ func (s *Server) routes() http.Handler {
 	mux.Handle("GET /api/welfare-programs", s.auth(s.handleWelfarePrograms))
 	mux.Handle("GET /api/my-divisions", s.auth(s.handleMyDivisions))
 	mux.Handle("POST /api/active-division", s.auth(s.handleSetActiveDivision))
+	mux.Handle("POST /api/my-divisions", s.auth(s.handleMyDivisionAdd))
+	mux.Handle("DELETE /api/my-divisions/{id}", s.auth(s.handleMyDivisionRemove))
 
 	// asset & economy collections (household children)
 	mux.Handle("GET /api/households/{id}/assets", s.auth(s.handleAssetsGet))
@@ -84,6 +86,12 @@ func (s *Server) routes() http.Handler {
 	mux.Handle("DELETE /api/inventory/{id}", s.auth(s.handleInventoryDelete))
 	mux.Handle("GET /api/inventory/{id}/txns", s.auth(s.handleInventoryTxns))
 	mux.Handle("POST /api/inventory/{id}/txns", s.auth(s.handleInventoryTxnCreate))
+	mux.Handle("GET /api/inventory/{id}/units", s.auth(s.handleAssetUnitList))
+	mux.Handle("POST /api/inventory/{id}/units", s.auth(s.handleAssetUnitCreate))
+	mux.Handle("PUT /api/inventory-units/{uid}", s.auth(s.handleAssetUnitUpdate))
+	mux.Handle("DELETE /api/inventory-units/{uid}", s.auth(s.handleAssetUnitDelete))
+	mux.Handle("GET /api/inventory-units/{uid}/events", s.auth(s.handleAssetEvents))
+	mux.Handle("POST /api/inventory-units/{uid}/events", s.auth(s.handleAssetEventCreate))
 
 	// --- work diary / day-book (division-scoped) ---
 	mux.Handle("GET /api/diary", s.auth(s.handleDiaryList))
@@ -112,6 +120,15 @@ func (s *Server) routes() http.Handler {
 	mux.Handle("PUT /api/admin/log-config", s.auth(s.handleLogConfigSet))
 	mux.Handle("POST /api/admin/logs/sweep", s.auth(s.handleLogSweep))
 	mux.Handle("GET /api/admin/logs/export", s.auth(s.handleLogExport))
+
+	// --- criteria filter + exports (households / people) ---
+	mux.Handle("GET /api/filter/fields", s.auth(s.handleFilterFields))
+	mux.Handle("POST /api/filter", s.auth(s.handleFilterRun))
+	mux.Handle("GET /export/filter.csv", s.auth(s.handleFilterCSV))
+	mux.Handle("GET /report/filter", s.auth(s.handleFilterReport))
+	mux.Handle("GET /api/saved-filters", s.auth(s.handleSavedFilterList))
+	mux.Handle("POST /api/saved-filters", s.auth(s.handleSavedFilterSave))
+	mux.Handle("DELETE /api/saved-filters/{id}", s.auth(s.handleSavedFilterDelete))
 
 	// --- printable reports (server-rendered HTML; print / save as PDF) ---
 	mux.Handle("GET /report/household/{id}", s.auth(s.handleHouseholdReport))
