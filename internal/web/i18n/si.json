@@ -363,5 +363,7 @@
   "cat_equipment": "කාර්යාල උපකරණ",
   "cat_signage": "බැනර් සහ නාම පුවරු",
   "cat_cleaning": "පිරිසිදු කිරීමේ ද්‍රව්‍ය",
-  "unit_single": "ඒකකය"
+  "unit_single": "ඒකකය",
+  "advanced_search": "උසස් සෙවීම",
+  "adv_active": "උසස් සෙවීම ක්‍රියාත්මකයි: කොන්දේසි {n}"
 }

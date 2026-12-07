@@ -159,3 +159,10 @@ details.multi[open] summary{outline:2px solid var(--accent);outline-offset:-1px}
 .seg button:disabled{opacity:.4;cursor:not-allowed}
 .toolbar label.check{margin:0 0 .5rem}
 tr.muted td{color:var(--fg-soft);opacity:.75}
+/* Households: basic search up front, criteria filter behind "Advanced search" */
+.btn.link{background:transparent;color:var(--accent);padding-left:.5rem;padding-right:.5rem;display:inline-flex;align-items:center;gap:.35rem}
+.btn.link:hover{background:var(--surface-2)}
+.adv-count{display:inline-block;min-width:1.3em;padding:0 .35em;border-radius:999px;background:var(--accent);color:#fff;font-size:.72rem;line-height:1.3em;text-align:center}
+.adv-bar{display:flex;gap:.3rem;align-items:center;flex-wrap:wrap;background:rgba(15,110,99,.08);border:1px solid rgba(15,110,99,.2);
+  color:var(--accent-d);border-radius:8px;padding:.3rem .4rem .3rem .8rem;margin:0 0 .6rem;font-size:.88rem;font-weight:600}
+.adv-bar #advSummary{margin-right:auto}
