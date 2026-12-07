@@ -339,7 +339,9 @@ async function renderHouseholds() {
   const view = document.getElementById("view");
   view.innerHTML = `<p class="muted">${esc(t("loading"))}</p>`;
   try { await loadFilterMeta(); } catch (e) { view.innerHTML = `<div class="err">${esc(e.message)}</div>`; return; }
-  const saved = await api("GET", "/api/saved-filters").catch(() => []);
+  // Basic search (name / NIC / house no) is the everyday tool and stays up front.
+  // The criteria filter lives behind "Advanced search", which opens it in a popup;
+  // while conditions are applied a small bar above the results says so.
   view.innerHTML = `
     <div class="toolbar">
       <div class="seg" role="tablist">
@@ -347,32 +349,15 @@ async function renderHouseholds() {
         <button class="${filterState.target === "people" ? "on" : ""}" data-target="people">${esc(t("people"))}</button>
       </div>
       <div class="field grow"><input id="q" placeholder="${esc(t("search_ph"))}" value="${esc(filterState.q)}"></div>
-      <button class="btn sec" id="qgo">${esc(t("search"))}</button>
+      <button class="btn" id="qgo">${esc(t("search"))}</button>
+      <button class="btn link" id="advOpen">${esc(t("advanced_search"))}<span class="adv-count" id="advCount"></span></button>
       <div class="spacer"></div>
       <button class="btn" id="newhh">+ ${esc(t("new_household"))}</button>
     </div>
-    <div class="card filter-card">
-      <div class="section-sub"><h3 style="margin:0">${esc(t("filter_title"))}</h3>
-        <select id="savedSel" class="auto">
-          <option value="">${esc(t("saved_filters"))}${saved.length ? ` (${saved.length})` : ""}</option>
-          ${saved.map(s => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join("")}
-        </select>
-        <button class="btn danger sm" id="savedDel" title="${esc(t("delete"))}" style="display:none">${esc(t("delete"))}</button>
-      </div>
-      <p class="muted" style="margin:.2rem 0 .7rem">${esc(t("filter_help"))}</p>
-      <div id="critRows"></div>
-      <datalist id="villageList">${(filterMeta.villages || []).map(v => `<option value="${esc(v)}">`).join("")}</datalist>
-      <div class="filter-actions">
-        <button class="btn sec sm" id="addCrit">+ ${esc(t("add_condition"))}</button>
-        <select id="matchSel" class="auto">
-          <option value="all" ${filterState.match === "all" ? "selected" : ""}>${esc(t("match_all"))}</option>
-          <option value="any" ${filterState.match === "any" ? "selected" : ""}>${esc(t("match_any"))}</option>
-        </select>
-        <span class="spacer"></span>
-        <button class="btn sec sm" id="clearCrit">${esc(t("clear_filter"))}</button>
-        <button class="btn sec sm" id="saveCrit">${esc(t("save_filter"))}</button>
-        <button class="btn sm" id="applyCrit">${esc(t("apply_filter"))}</button>
-      </div>
+    <div class="adv-bar" id="advBar" style="display:none">
+      <span id="advSummary"></span>
+      <button class="btn link sm" id="advEdit">${esc(t("edit"))}</button>
+      <button class="btn link sm" id="advClear">${esc(t("clear_filter"))}</button>
     </div>
     <div class="result-bar">
       <strong id="resCount"></strong><span class="muted" id="resNote"></span>
@@ -382,15 +367,19 @@ async function renderHouseholds() {
     </div>
     <div id="hhlist"><p class="muted">${esc(t("loading"))}</p></div>`;
 
-  const rowsBox = view.querySelector("#critRows");
-  const drawRows = () => {
-    rowsBox.innerHTML = filterState.criteria.map((c, i) => critRowHTML(c, i)).join("");
-    rowsBox.querySelectorAll(".crit-row").forEach(row => wireCritRow(row, drawRows));
+  const activeCount = () => filterState.criteria.filter(c => c.field).length;
+  const drawAdvState = () => {
+    const n = activeCount();
+    view.querySelector("#advCount").textContent = n ? String(n) : "";
+    view.querySelector("#advCount").style.display = n ? "" : "none";
+    view.querySelector("#advBar").style.display = n ? "" : "none";
+    view.querySelector("#advSummary").textContent = t("adv_active").replace("{n}", n) +
+      (n > 1 ? " · " + t(filterState.match === "any" ? "match_any" : "match_all") : "");
   };
-  drawRows();
 
   const load = async () => {
     filterState.q = val("#q");
+    drawAdvState();
     const box = document.getElementById("hhlist");
     let res;
     try { res = await api("POST", "/api/filter?lang=" + state.lang, specForRequest()); }
@@ -400,7 +389,7 @@ async function renderHouseholds() {
     view.querySelector("#resNote").textContent = res.total > res.shown
       ? " · " + t("showing_first").replace("{n}", res.shown).replace("{total}", res.total) : "";
     if (!res.rows.length) {
-      const msg = filterState.criteria.length || filterState.q ? t("no_matches") : t("no_results");
+      const msg = activeCount() || filterState.q ? t("no_matches") : t("no_results");
       box.innerHTML = `<div class="card"><div class="empty">${esc(msg)}</div></div>`; return;
     }
     box.innerHTML = `<div class="table-wrap"><table><thead><tr>${res.columns.map(c => `<th>${esc(c.label)}</th>`).join("")}</tr></thead>
@@ -417,45 +406,9 @@ async function renderHouseholds() {
   view.querySelector("#qgo").onclick = load;
   view.querySelector("#q").addEventListener("keydown", e => { if (e.key === "Enter") load(); });
   view.querySelector("#newhh").onclick = () => { state.view = { name: "household", id: null }; renderCurrent(); };
-  view.querySelector("#addCrit").onclick = () => { filterState.criteria.push({ field: "", op: "", value: "", value2: "", values: [] }); drawRows(); };
-  view.querySelector("#matchSel").onchange = e => { filterState.match = e.target.value; };
-  view.querySelector("#applyCrit").onclick = load;
-  view.querySelector("#clearCrit").onclick = () => {
-    filterState.criteria = []; filterState.q = ""; filterState.match = "all";
-    view.querySelector("#q").value = ""; view.querySelector("#matchSel").value = "all"; view.querySelector("#savedSel").value = "";
-    view.querySelector("#savedDel").style.display = "none";
-    drawRows(); load();
-  };
-
-  // saved filters
-  const savedSel = view.querySelector("#savedSel"), savedDel = view.querySelector("#savedDel");
-  savedSel.onchange = () => {
-    const s = saved.find(x => x.id === savedSel.value);
-    savedDel.style.display = s ? "" : "none";
-    if (!s) return;
-    let spec = {};
-    try { spec = JSON.parse(s.spec); } catch (e) {}
-    filterState.target = spec.target === "people" ? "people" : "households";
-    filterState.match = spec.match === "any" ? "any" : "all";
-    filterState.q = spec.q || "";
-    filterState.criteria = (spec.criteria || []).map(c => ({ field: c.field, op: c.op, value: c.value || "", value2: c.value2 || "", values: c.values || [] }));
-    view.querySelector("#q").value = filterState.q;
-    view.querySelector("#matchSel").value = filterState.match;
-    view.querySelectorAll(".seg button").forEach(x => x.classList.toggle("on", x.dataset.target === filterState.target));
-    drawRows(); load();
-  };
-  savedDel.onclick = async () => {
-    if (!savedSel.value || !confirm(t("delete_saved_filter"))) return;
-    try { await api("DELETE", "/api/saved-filters/" + savedSel.value); renderHouseholds(); } catch (e) { toast(e.message); }
-  };
-  view.querySelector("#saveCrit").onclick = async () => {
-    const cur = saved.find(x => x.id === savedSel.value);
-    const name = (prompt(t("filter_name_prompt"), cur ? cur.name : "") || "").trim();
-    if (!name) return;
-    filterState.q = val("#q");
-    try { await api("POST", "/api/saved-filters", { name, spec: specForRequest() }); toast(t("filter_saved")); renderHouseholds(); }
-    catch (e) { toast(e.message); }
-  };
+  view.querySelector("#advOpen").onclick = () => advancedSearchModal(load);
+  view.querySelector("#advEdit").onclick = () => advancedSearchModal(load);
+  view.querySelector("#advClear").onclick = () => { filterState.criteria = []; filterState.match = "all"; load(); };
 
   // exports use the exact same spec as the list on screen
   const exportURL = (path, extra) => {
@@ -470,6 +423,112 @@ async function renderHouseholds() {
   view.querySelector("#expPdf").onclick = () => window.open(exportURL("/report/filter", "&print=1"), "_blank", "noopener");
 
   load();
+}
+
+// Advanced search popup: build criteria on a draft copy, so Cancel leaves the
+// list as it was; Apply commits the draft and reloads the list (onApply).
+async function advancedSearchModal(onApply) {
+  const copy = c => ({ field: c.field, op: c.op, value: c.value || "", value2: c.value2 || "", values: (c.values || []).slice() });
+  const draft = { match: filterState.match, criteria: filterState.criteria.map(copy) };
+  if (!draft.criteria.length) draft.criteria.push(copy({ field: "", op: "" }));
+  const saved = await api("GET", "/api/saved-filters").catch(() => []);
+
+  const bg = document.createElement("div");
+  bg.className = "modal-bg";
+  bg.innerHTML = `<div class="modal wide filter-card">
+    <div class="section-sub"><h2 style="margin:0;flex:1">${esc(t("advanced_search"))}</h2>
+      <select id="savedSel" class="auto">
+        <option value="">${esc(t("saved_filters"))}${saved.length ? ` (${saved.length})` : ""}</option>
+        ${saved.map(s => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join("")}
+      </select>
+      <button class="btn danger sm" id="savedDel" title="${esc(t("delete"))}" style="display:none">${esc(t("delete"))}</button>
+    </div>
+    <p class="muted" style="margin:.4rem 0 .8rem">${esc(t("filter_help"))}</p>
+    <div id="critRows"></div>
+    <datalist id="villageList">${(filterMeta.villages || []).map(v => `<option value="${esc(v)}">`).join("")}</datalist>
+    <div class="filter-actions">
+      <button class="btn sec sm" id="addCrit">+ ${esc(t("add_condition"))}</button>
+      <select id="matchSel" class="auto">
+        <option value="all" ${draft.match === "all" ? "selected" : ""}>${esc(t("match_all"))}</option>
+        <option value="any" ${draft.match === "any" ? "selected" : ""}>${esc(t("match_any"))}</option>
+      </select>
+    </div>
+    <div class="row-actions">
+      <button class="btn link" id="clearCrit">${esc(t("clear_filter"))}</button>
+      <button class="btn sec" id="saveCrit">${esc(t("save_filter"))}</button>
+      <span class="spacer"></span>
+      <button class="btn sec" id="advCancel">${esc(t("cancel"))}</button>
+      <button class="btn" id="applyCrit">${esc(t("apply_filter"))}</button>
+    </div></div>`;
+  document.body.appendChild(bg);
+
+  const rowsBox = bg.querySelector("#critRows");
+  const drawRows = () => {
+    rowsBox.innerHTML = draft.criteria.map((c, i) => critRowHTML(c, i)).join("");
+    rowsBox.querySelectorAll(".crit-row").forEach(row => wireCritRow(row, draft.criteria, drawRows));
+  };
+  drawRows();
+
+  const close = () => { bg.remove(); document.removeEventListener("keydown", onKey); };
+  const onKey = e => { if (e.key === "Escape") close(); };
+  document.addEventListener("keydown", onKey);
+  bg.onclick = e => { if (e.target === bg) close(); };
+  bg.querySelector("#advCancel").onclick = close;
+  bg.querySelector("#addCrit").onclick = () => { draft.criteria.push(copy({ field: "", op: "" })); drawRows(); };
+  bg.querySelector("#matchSel").onchange = e => { draft.match = e.target.value; };
+  bg.querySelector("#clearCrit").onclick = () => {
+    draft.criteria = [copy({ field: "", op: "" })]; draft.match = "all";
+    bg.querySelector("#matchSel").value = "all"; bg.querySelector("#savedSel").value = "";
+    bg.querySelector("#savedDel").style.display = "none";
+    drawRows();
+  };
+  bg.querySelector("#applyCrit").onclick = () => {
+    filterState.criteria = draft.criteria.filter(c => c.field);
+    filterState.match = draft.match;
+    close(); onApply();
+  };
+
+  // saved filters load into the draft; Apply runs them
+  const savedSel = bg.querySelector("#savedSel"), savedDel = bg.querySelector("#savedDel");
+  savedSel.onchange = () => {
+    const s = saved.find(x => x.id === savedSel.value);
+    savedDel.style.display = s ? "" : "none";
+    if (!s) return;
+    let spec = {};
+    try { spec = JSON.parse(s.spec); } catch (e) {}
+    filterState.target = spec.target === "people" ? "people" : "households";
+    document.querySelectorAll("#view .seg button").forEach(x => x.classList.toggle("on", x.dataset.target === filterState.target));
+    if (spec.q !== undefined) { filterState.q = spec.q || ""; const q = document.getElementById("q"); if (q) q.value = filterState.q; }
+    draft.match = spec.match === "any" ? "any" : "all";
+    draft.criteria = (spec.criteria || []).map(copy);
+    if (!draft.criteria.length) draft.criteria.push(copy({ field: "", op: "" }));
+    bg.querySelector("#matchSel").value = draft.match;
+    drawRows();
+  };
+  savedDel.onclick = async () => {
+    if (!savedSel.value || !confirm(t("delete_saved_filter"))) return;
+    try {
+      await api("DELETE", "/api/saved-filters/" + savedSel.value);
+      close(); advancedSearchModal(onApply);
+    } catch (e) { toast(e.message); }
+  };
+  bg.querySelector("#saveCrit").onclick = async () => {
+    const cur = saved.find(x => x.id === savedSel.value);
+    const name = (prompt(t("filter_name_prompt"), cur ? cur.name : "") || "").trim();
+    if (!name) return;
+    filterState.q = val("#q");
+    const spec = { target: filterState.target, match: draft.match, q: filterState.q, criteria: draft.criteria.filter(c => c.field) };
+    try {
+      await api("POST", "/api/saved-filters", { name, spec });
+      toast(t("filter_saved"));
+      const fresh = await api("GET", "/api/saved-filters").catch(() => saved);
+      saved.splice(0, saved.length, ...fresh);
+      savedSel.innerHTML = `<option value="">${esc(t("saved_filters"))} (${saved.length})</option>` +
+        saved.map(s => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join("");
+      const mine = saved.find(s => s.name === name);
+      if (mine) { savedSel.value = mine.id; savedDel.style.display = ""; }
+    } catch (e) { toast(e.message); }
+  };
 }
 
 // close an open multi-select when clicking anywhere else
@@ -517,8 +576,8 @@ function critValueHTML(f, c) {
   return op === "between" ? `${sel(1, c.value)}<span class="muted">${esc(t("and"))}</span>${sel(2, c.value2)}` : sel(1, c.value);
 }
 
-function wireCritRow(row, redraw) {
-  const c = filterState.criteria[Number(row.dataset.i)];
+function wireCritRow(row, list, redraw) {
+  const c = list[Number(row.dataset.i)];
   row.querySelector(".c-field").onchange = e => { c.field = e.target.value; c.op = ""; c.value = ""; c.value2 = ""; c.values = []; redraw(); };
   const op = row.querySelector(".c-op");
   if (op) op.onchange = e => { c.op = e.target.value; redraw(); };
@@ -531,7 +590,7 @@ function wireCritRow(row, redraw) {
     const names = Array.from(multi.querySelectorAll("input:checked")).map(x => x.parentElement.textContent.trim());
     multi.querySelector("summary").textContent = names.join(", ") || t("select_values");
   });
-  row.querySelector(".c-del").onclick = () => { filterState.criteria.splice(Number(row.dataset.i), 1); redraw(); };
+  row.querySelector(".c-del").onclick = () => { list.splice(Number(row.dataset.i), 1); redraw(); };
 }
 
 // ---------- household detail / edit ----------

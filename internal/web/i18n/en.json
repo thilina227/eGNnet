@@ -363,5 +363,7 @@
   "cat_equipment": "Office equipment",
   "cat_signage": "Banners and signage",
   "cat_cleaning": "Cleaning supplies",
-  "unit_single": "unit"
+  "unit_single": "unit",
+  "advanced_search": "Advanced search",
+  "adv_active": "Advanced search on: {n} condition(s)"
 }
