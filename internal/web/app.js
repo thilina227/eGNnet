@@ -190,13 +190,32 @@ function renderSetup() {
       `<span class="chip">${esc(c.label)}<button data-i="${i}">×</button></span>`).join("");
     root.querySelectorAll("#s_chips .chip button").forEach(b => b.onclick = () => { chosen.splice(+b.dataset.i, 1); renderChips(); });
   };
+  const showSetupErr = msg => {
+    root.querySelector("#setupErr").innerHTML = `<div class="err">${esc(msg)}</div>`;
+    root.querySelector("#setupErr").scrollIntoView({ behavior: "smooth", block: "center" });
+  };
+  // adds the currently selected GN division to the list (deduped); true if one was selected
+  const addSelected = () => {
+    if (!gn.value) return false;
+    if (!chosen.some(c => c.id === gn.value)) {
+      chosen.push({ id: gn.value, label: gn.options[gn.selectedIndex].text });
+      renderChips();
+    }
+    return true;
+  };
+  // a cascade the user started but did not finish down to the GN division
+  const selectionPartial = () => !gn.value && ["#s_prov", "#s_dist", "#s_ds"].some(sel => val(sel));
   root.querySelector("#s_add").onclick = () => {
-    if (!gn.value) return;
-    if (chosen.some(c => c.id === gn.value)) return;
-    chosen.push({ id: gn.value, label: gn.options[gn.selectedIndex].text });
-    renderChips();
+    root.querySelector("#setupErr").innerHTML = "";
+    if (!addSelected()) showSetupErr(t("setup_select_gn_first"));
   };
   root.querySelector("#s_finish").onclick = async () => {
+    root.querySelector("#setupErr").innerHTML = "";
+    // A fully filled selection counts as a division even if "Add division"
+    // wasn't pressed; "Add division" is only needed for a second one.
+    if (selectionPartial()) return showSetupErr(t(chosen.length ? "setup_division_incomplete_extra" : "setup_division_incomplete"));
+    addSelected();
+    if (!chosen.length) return showSetupErr(t("setup_division_required"));
     const payload = {
       officer_name: val("#s_officer"), nic: val("#s_nic"), contact: val("#s_contact"), email: val("#s_email"),
       office_name: val("#s_office"), language: val("#s_lang"), division_ids: chosen.map(c => c.id),
@@ -207,7 +226,7 @@ function renderSetup() {
       await setLanguage(payload.language || "en");
       renderLogin();
     } catch (e) {
-      root.querySelector("#setupErr").innerHTML = `<div class="err">${esc(e.message)}</div>`;
+      showSetupErr(e.message);
     }
   };
 }
