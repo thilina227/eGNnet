@@ -285,8 +285,8 @@ func buildWhere(spec filterSpec, divs []string) (string, []any, error) {
 			where = append(where, `(m.full_name_en LIKE ? OR m.full_name_si LIKE ? OR m.nic LIKE ? OR h.household_number LIKE ?)`)
 			args = append(args, like, like, like, like)
 		} else {
-			where = append(where, `(h.head_name LIKE ? OR h.household_number LIKE ? OR h.id IN
-				(SELECT household_id FROM member WHERE deleted_at IS NULL AND (full_name_en LIKE ? OR full_name_si LIKE ? OR nic LIKE ?)))`)
+			where = append(where, `(h.head_name LIKE ? OR h.household_number LIKE ? OR EXISTS
+				(SELECT 1 FROM member sm WHERE sm.household_id=h.id AND sm.deleted_at IS NULL AND (sm.full_name_en LIKE ? OR sm.full_name_si LIKE ? OR sm.nic LIKE ?)))`)
 			args = append(args, like, like, like, like, like)
 		}
 	}
