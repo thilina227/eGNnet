@@ -156,11 +156,8 @@ func (s *Server) handleHouseholdReport(w http.ResponseWriter, r *http.Request) {
 
 	var b strings.Builder
 	divName := ""
-	if drow, _ := s.db.queryMaps(`SELECT gn_code, name_en, name_si, name_ta FROM gn_division WHERE id=?`, div); len(drow) > 0 {
-		divName = esc(drow[0]["gn_code"]) + " · " + esc(drow[0]["name_"+lang])
-		if divName == " · " {
-			divName = esc(drow[0]["name_en"])
-		}
+	if drow, _ := s.db.queryMaps(`SELECT gn_no, name_en, name_si, name_ta FROM gn_division WHERE id=?`, div); len(drow) > 0 {
+		divName = gnLabel(drow[0]["gn_no"], drow[0]["name_"+lang], drow[0]["name_en"])
 	}
 	fmt.Fprintf(&b, `<h1>%s</h1>`, tr("household_info"))
 	b.WriteString(`<div class="kv">`)
@@ -286,7 +283,7 @@ func (s *Server) handleDivisionReport(w http.ResponseWriter, r *http.Request) {
 		return k
 	}
 
-	drow, _ := s.db.queryMaps(`SELECT g.gn_code, g.name_en, g.name_si, g.name_ta, d.name_en AS ds_name
+	drow, _ := s.db.queryMaps(`SELECT g.gn_no, g.name_en, g.name_si, g.name_ta, d.name_en AS ds_name
 		FROM gn_division g JOIN ds_division d ON d.id=g.ds_division_id WHERE g.id=?`, id)
 	if len(drow) == 0 {
 		http.Error(w, "not found", 404)
@@ -299,7 +296,7 @@ func (s *Server) handleDivisionReport(w http.ResponseWriter, r *http.Request) {
 		WHERE h.gn_division_id=? AND h.deleted_at IS NULL AND m.deleted_at IS NULL`, id).Scan(&memCount)
 
 	var b strings.Builder
-	divName := esc(D["gn_code"]) + " · " + esc(D["name_"+lang])
+	divName := gnLabel(D["gn_no"], D["name_"+lang], D["name_en"])
 	fmt.Fprintf(&b, `<h1>%s — %s</h1><p class="muted">%s: %s</p>`, tr("gn_division"), divName, tr("ds_division"), esc(D["ds_name"]))
 	fmt.Fprintf(&b, `<div class="kv"><div><b>%s</b>%d</div><div><b>%s</b>%d</div></div>`,
 		html.EscapeString(tr("households")), hhCount, html.EscapeString(tr("members")), memCount)
@@ -327,4 +324,17 @@ func orNil(v any) any {
 		return ""
 	}
 	return v
+}
+
+// gnLabel is the escaped "645 · Thalkotuwa" label for a GN division: the
+// traditional GN number (if known) and the name in the report language.
+func gnLabel(no, name, nameEn any) string {
+	n := esc(name)
+	if n == "" {
+		n = esc(nameEn)
+	}
+	if c := esc(no); c != "" {
+		return c + " · " + n
+	}
+	return n
 }

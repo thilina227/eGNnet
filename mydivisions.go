@@ -3,6 +3,7 @@ package main
 import (
 	"database/sql"
 	"net/http"
+	"strings"
 )
 
 // Managing the signed-in officer's own GN division assignments after setup.
@@ -87,4 +88,44 @@ func (s *Server) handleMyDivisionRemove(w http.ResponseWriter, r *http.Request) 
 		s.log.write("info", "admin", sess.userID, sess.username, "division_removed", div)
 	}
 	writeJSON(w, 200, map[string]any{"ok": true})
+}
+
+// PUT /api/my-divisions/{id}/gn-no {gn_no} — set the traditional GN number
+// (e.g. "645") for a division the officer handles. The number is pre-filled
+// from the Survey Department list where we could match it; this lets the
+// officer fill a gap or correct it. An empty value clears it.
+func (s *Server) handleMyDivisionGNNo(w http.ResponseWriter, r *http.Request) {
+	sess := sessionFrom(r)
+	div := r.PathValue("id")
+	if !contains(s.divisionIDsForUser(sess.userID), div) {
+		writeJSON(w, 404, map[string]string{"error": "division not assigned to you"})
+		return
+	}
+	var body struct {
+		GNNo string `json:"gn_no"`
+	}
+	if err := readJSON(r, &body); err != nil {
+		writeJSON(w, 400, map[string]string{"error": "invalid body"})
+		return
+	}
+	no := strings.Join(strings.Fields(body.GNNo), " ")
+	if len(no) > 20 {
+		writeJSON(w, 400, map[string]string{"error": "GN number is too long"})
+		return
+	}
+	var old sql.NullString
+	_ = s.db.QueryRow(`SELECT gn_no FROM gn_division WHERE id=?`, div).Scan(&old)
+	var val any = no
+	if no == "" {
+		val = nil
+	}
+	if _, err := s.db.Exec(`UPDATE gn_division SET gn_no=? WHERE id=?`, val, div); err != nil {
+		writeJSON(w, 500, map[string]string{"error": err.Error()})
+		return
+	}
+	s.db.audit(sess.userID, "gn_division", div, "update", map[string]string{"gn_no": no, "old_gn_no": old.String})
+	if s.log != nil {
+		s.log.write("info", "admin", sess.userID, sess.username, "gn_no_changed", div+": "+old.String+" → "+no)
+	}
+	writeJSON(w, 200, map[string]any{"ok": true, "gn_no": no})
 }

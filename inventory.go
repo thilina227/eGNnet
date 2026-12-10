@@ -64,7 +64,7 @@ func (s *Server) handleInventoryList(w http.ResponseWriter, r *http.Request) {
 		args = append(args, like, like, like, like, like)
 	}
 	rows, err := s.db.queryMaps(`SELECT i.id, i.gn_division_id, i.item_kind, i.name, i.category, i.unit,
-		i.quantity, i.min_quantity, i.notes, g.name_en AS division_name, g.gn_code,
+		i.quantity, i.min_quantity, i.notes, g.name_en AS division_name, g.gn_code, g.gn_no,
 		(SELECT COUNT(*) FROM inventory_txn t WHERE t.item_id=i.id) AS txn_count,
 		(SELECT COUNT(*) FROM inventory_asset a WHERE a.item_id=i.id AND a.deleted_at IS NULL) AS unit_count,
 		(SELECT COUNT(*) FROM inventory_asset a WHERE a.item_id=i.id AND a.deleted_at IS NULL

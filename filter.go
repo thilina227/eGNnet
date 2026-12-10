@@ -423,7 +423,7 @@ func (s *Server) runFilter(sess *session, spec filterSpec, lang string, limit in
 		if lang == "si" || lang == "ta" {
 			col = "COALESCE(NULLIF(name_" + lang + ",''),name_en)"
 		}
-		s.db.QueryRow(`SELECT COALESCE(gn_code,''), `+col+` FROM gn_division WHERE id=?`, divs[0]).Scan(&code, &name)
+		s.db.QueryRow(`SELECT COALESCE(gn_no,''), `+col+` FROM gn_division WHERE id=?`, divs[0]).Scan(&code, &name)
 		res.Division = strings.TrimSpace(strings.TrimPrefix(code+" · "+name, " · "))
 	}
 	where, args, err := buildWhere(spec, divs)
