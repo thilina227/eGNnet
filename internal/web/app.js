@@ -42,7 +42,10 @@ async function setLanguage(lang) {
 function options(category, selected, withBlank) {
   const list = state.lookups[category] || [];
   let html = withBlank ? `<option value="">${esc(t("none_selected"))}</option>` : "";
-  for (const o of list) html += `<option value="${esc(o.code)}" ${o.code === selected ? "selected" : ""}>${esc(o.name)}</option>`;
+  for (const o of list) {
+    if (o.retired && o.code !== selected) continue; // retired: only kept for records that already use it
+    html += `<option value="${esc(o.code)}" ${o.code === selected ? "selected" : ""}>${esc(o.name)}</option>`;
+  }
   return html;
 }
 function lookupName(category, code) {

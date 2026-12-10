@@ -117,6 +117,8 @@ func (s *Server) handleMyDivisions(w http.ResponseWriter, r *http.Request) {
 }
 
 // GET /api/lookups — all option lists, labelled in ?lang (default en).
+// Retired options (active=0) are included with "retired": true so existing
+// records still show their label; the UI hides them from data entry.
 func (s *Server) handleLookups(w http.ResponseWriter, r *http.Request) {
 	lang := r.URL.Query().Get("lang")
 	nameCol := "name_en"
@@ -125,8 +127,8 @@ func (s *Server) handleLookups(w http.ResponseWriter, r *http.Request) {
 	} else if lang == "ta" {
 		nameCol = "COALESCE(NULLIF(name_ta,''),name_en)"
 	}
-	rows, err := s.db.queryMaps(`SELECT category, code, `+nameCol+` AS name FROM lookup_option
-		WHERE active=1 ORDER BY category, sort_order`)
+	rows, err := s.db.queryMaps(`SELECT category, code, `+nameCol+` AS name, active FROM lookup_option
+		ORDER BY category, sort_order`)
 	if err != nil {
 		writeJSON(w, 500, map[string]string{"error": err.Error()})
 		return
@@ -134,7 +136,11 @@ func (s *Server) handleLookups(w http.ResponseWriter, r *http.Request) {
 	grouped := map[string][]map[string]any{}
 	for _, row := range rows {
 		cat, _ := row["category"].(string)
-		grouped[cat] = append(grouped[cat], map[string]any{"code": row["code"], "name": row["name"]})
+		opt := map[string]any{"code": row["code"], "name": row["name"]}
+		if a, _ := row["active"].(int64); a == 0 {
+			opt["retired"] = true
+		}
+		grouped[cat] = append(grouped[cat], opt)
 	}
 	writeJSON(w, 200, grouped)
 }
