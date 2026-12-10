@@ -44,7 +44,7 @@ func (s *Server) handleTransferList(w http.ResponseWriter, r *http.Request) {
 		args = append(args, like, like, like, like)
 	}
 	rows, err := s.db.queryMaps(`SELECT tr.id, tr.gn_division_id, tr.transfer_date, tr.from_officer, tr.to_officer,
-		tr.subject, tr.note, tr.status, g.gn_code, g.name_en AS division_name
+		tr.subject, tr.note, tr.status, g.gn_code, g.gn_no, g.name_en AS division_name
 		FROM work_transfer tr JOIN gn_division g ON g.id=tr.gn_division_id
 		WHERE `+strings.Join(where, " AND ")+` ORDER BY tr.transfer_date DESC, tr.created_at DESC LIMIT 1000`, args...)
 	if err != nil {

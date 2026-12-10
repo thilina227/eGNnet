@@ -32,7 +32,8 @@ CREATE TABLE IF NOT EXISTS ds_division (
 CREATE TABLE IF NOT EXISTS gn_division (
   id             TEXT PRIMARY KEY,
   ds_division_id TEXT NOT NULL REFERENCES ds_division(id),
-  gn_code        TEXT,
+  gn_code        TEXT,          -- MOHA LIFe code, e.g. 2-1-12-200 (stable internal reference)
+  gn_no          TEXT,          -- traditional / gazetted GN number officers use, e.g. 645
   name_en        TEXT NOT NULL,
   name_si        TEXT,
   name_ta        TEXT
@@ -451,6 +452,7 @@ CREATE TABLE IF NOT EXISTS app_config (
   office_name     TEXT,
   log_retention_days INTEGER NOT NULL DEFAULT 180,
   issue_email     TEXT,          -- recipient group for in-app issue reports
+  gn_no_seed      INTEGER NOT NULL DEFAULT 0, -- version of gn_numbers.csv applied
 
   created_at      TEXT,
   updated_at      TEXT

@@ -47,7 +47,7 @@ func (s *Server) handleDiaryList(w http.ResponseWriter, r *http.Request) {
 		args = append(args, like, like, like)
 	}
 	rows, err := s.db.queryMaps(`SELECT d.id, d.gn_division_id, d.entry_date, d.category, d.title, d.note,
-		COALESCE(o.full_name, u.username, '') AS author, g.gn_code, g.name_en AS division_name
+		COALESCE(o.full_name, u.username, '') AS author, g.gn_code, g.gn_no, g.name_en AS division_name
 		FROM diary_entry d
 		LEFT JOIN app_user u ON u.id=d.user_id
 		LEFT JOIN officer o ON o.id=u.officer_id
