@@ -84,7 +84,10 @@ async function enterApp() {
 // the active division's display object / label
 function activeDiv() { return state.myDivisions.find(d => d.id === state.activeDivision) || null; }
 function dsLabel(d) { return (d && (d["ds_name_" + state.lang] || d.ds_name)) || ""; }
-function divLabel(d) { return d ? (d.gn_code ? d.gn_code + " · " : "") + (d["name_" + state.lang] || d.name_en) : ""; }
+// "645 · Thalkotuwa": the traditional GN number officers use (gn_no), not the
+// MOHA LIFe code (gn_code, e.g. 2-1-12-200), which stays an internal reference.
+function gnPrefix(d) { return d && d.gn_no ? d.gn_no + " · " : ""; }
+function divLabel(d) { return d ? gnPrefix(d) + (d["name_" + state.lang] || d.name_en) : ""; }
 
 async function setActiveDivision(id) {
   await api("POST", "/api/active-division", { gn_division_id: id });
@@ -102,7 +105,7 @@ function renderWorkspacePicker() {
     <p class="sub">${esc(t("choose_workspace_help"))}</p>
     <div class="ws-list">
       ${state.myDivisions.map(d => `<button class="ws-item ${d.id === state.activeDivision ? "active" : ""}" data-id="${esc(d.id)}">
-        <span class="ws-code">${esc(d.gn_code || "")}</span>
+        <span class="ws-code">${esc(d.gn_no || "")}</span>
         <span class="ws-name">${esc(d["name_" + state.lang] || d.name_en)}</span>
         <small>${esc(dsLabel(d))}</small></button>`).join("")}
     </div>
@@ -145,7 +148,7 @@ function wireDivisionCascade(scope, p) {
   dist.onchange = async () => { ds.innerHTML = gn.innerHTML = "";
     if (dist.value) fill(ds, await api("GET", "/api/ds-divisions?district=" + dist.value), t("ds_division"), nameOf); };
   ds.onchange = async () => { gn.innerHTML = "";
-    if (ds.value) fill(gn, await api("GET", "/api/gn-divisions?ds=" + ds.value), t("gn_division"), r => (r.gn_code ? r.gn_code + " · " : "") + nameOf(r)); };
+    if (ds.value) fill(gn, await api("GET", "/api/gn-divisions?ds=" + ds.value), t("gn_division"), r => gnPrefix(r) + nameOf(r)); };
   return gn;
 }
 
@@ -1159,9 +1162,11 @@ function renderMyDivisionsCard(view) {
     <p class="muted">${esc(t("my_divisions_help"))}</p>
     <table><thead><tr><th>${esc(t("gn_division"))}</th><th>${esc(t("ds_division"))}</th><th></th></tr></thead>
     <tbody>${state.myDivisions.map(d => `<tr>
-      <td><strong>${esc(divLabel(d))}</strong>${d.id === state.activeDivision ? ` <span class="badge badge-info">${esc(t("current_division"))}</span>` : ""}</td>
+      <td><strong>${esc(divLabel(d))}</strong>${d.id === state.activeDivision ? ` <span class="badge badge-info">${esc(t("current_division"))}</span>` : ""}
+        <br><small class="muted">${d.gn_no ? "" : esc(t("gn_no_missing")) + " · "}${esc(t("life_code"))}: ${esc(d.gn_code || "—")}</small></td>
       <td>${esc(dsLabel(d))}</td>
       <td class="row-actions" style="justify-content:flex-end;margin:0">
+        <button class="btn sec sm" data-gnno="${esc(d.id)}">${esc(t("edit_gn_no"))}</button>
         ${d.id !== state.activeDivision ? `<button class="btn sec sm" data-switch="${esc(d.id)}">${esc(t("switch_to"))}</button>` : ""}
         ${many && d.id !== state.activeDivision ? `<button class="btn sec sm danger" data-remove="${esc(d.id)}">${esc(t("remove_division"))}</button>` : ""}
       </td></tr>`).join("")}</tbody></table>
@@ -1169,6 +1174,17 @@ function renderMyDivisionsCard(view) {
   el.querySelector("#md_add").onclick = () => addDivisionModal();
   el.querySelectorAll("[data-switch]").forEach(b => b.onclick = async () => {
     try { await setActiveDivision(b.dataset.switch); state.view = { name: "settings" }; renderApp(); } catch (e) { toast(e.message); }
+  });
+  el.querySelectorAll("[data-gnno]").forEach(b => b.onclick = async () => {
+    const d = state.myDivisions.find(x => x.id === b.dataset.gnno);
+    const v = prompt(t("gn_no_prompt").replace("{name}", d["name_" + state.lang] || d.name_en), d.gn_no || "");
+    if (v === null) return;
+    try {
+      await api("PUT", "/api/my-divisions/" + encodeURIComponent(d.id) + "/gn-no", { gn_no: v.trim() });
+      state.myDivisions = await api("GET", "/api/my-divisions");
+      toast(t("gn_no_saved"));
+      renderApp();
+    } catch (e) { toast(e.message); }
   });
   el.querySelectorAll("[data-remove]").forEach(b => b.onclick = async () => {
     const d = state.myDivisions.find(x => x.id === b.dataset.remove);
@@ -1648,7 +1664,7 @@ async function loadDiary(view) {
         <td>${esc(d.category) || "—"}</td>
         <td>${d.title ? `<strong>${esc(d.title)}</strong>` : ""}${d.title && d.note ? "<br>" : ""}${esc(d.note) || (d.title ? "" : "—")}</td>
         <td>${esc(d.author) || "—"}</td>
-        ${multi ? `<td>${esc((d.gn_code ? d.gn_code + " · " : "") + d.division_name)}</td>` : ""}
+        ${multi ? `<td>${esc(gnPrefix(d) + d.division_name)}</td>` : ""}
         <td style="text-align:right"><button class="btn sec sm" data-edit="${esc(d.id)}">${esc(t("edit"))}</button>
           <button class="btn danger sm" data-del="${esc(d.id)}">${esc(t("delete"))}</button></td></tr>`).join("")
       : `<tr><td colspan="${multi ? 6 : 5}" class="empty">${esc(t("no_entries"))}</td></tr>`}</tbody></table>`;
@@ -1731,7 +1747,7 @@ async function loadTransfers(view) {
         <td>${x.subject ? `<strong>${esc(x.subject)}</strong>` : "—"}${x.note ? `<br><span class="muted">${esc(x.note)}</span>` : ""}</td>
         <td>${esc(x.from_officer) || "—"} → ${esc(x.to_officer) || "—"}</td>
         <td><span class="badge badge-${x.status === "completed" ? "info" : "warn"}">${esc(stLabel(x.status))}</span></td>
-        ${multi ? `<td>${esc((x.gn_code ? x.gn_code + " · " : "") + x.division_name)}</td>` : ""}
+        ${multi ? `<td>${esc(gnPrefix(x) + x.division_name)}</td>` : ""}
         <td style="text-align:right">
           ${x.status === "pending" ? `<button class="btn sec sm" data-done="${esc(x.id)}">${esc(t("mark_completed"))}</button>` : ""}
           <button class="btn sec sm" data-edit="${esc(x.id)}">${esc(t("edit"))}</button>

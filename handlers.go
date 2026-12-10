@@ -98,15 +98,16 @@ func (s *Server) handleDSDivisions(w http.ResponseWriter, r *http.Request) {
 
 // GET /api/gn-divisions?ds=ID
 func (s *Server) handleGNDivisions(w http.ResponseWriter, r *http.Request) {
-	rows, _ := s.db.queryMaps(`SELECT id,ds_division_id,gn_code,name_en,name_si,name_ta FROM gn_division WHERE ds_division_id=? ORDER BY gn_code`,
+	rows, _ := s.db.queryMaps(`SELECT id,ds_division_id,gn_code,gn_no,name_en,name_si,name_ta FROM gn_division WHERE ds_division_id=? ORDER BY gn_code`,
 		r.URL.Query().Get("ds"))
+	sortByGNNo(rows)
 	writeJSON(w, 200, rows)
 }
 
 // GET /api/my-divisions — the current user's assigned divisions (with names).
 func (s *Server) handleMyDivisions(w http.ResponseWriter, r *http.Request) {
 	sess := sessionFrom(r)
-	rows, _ := s.db.queryMaps(`SELECT g.id,g.gn_code,g.name_en,g.name_si,g.name_ta, d.name_en AS ds_name, d.name_si AS ds_name_si, d.name_ta AS ds_name_ta
+	rows, _ := s.db.queryMaps(`SELECT g.id,g.gn_code,g.gn_no,g.name_en,g.name_si,g.name_ta, d.name_en AS ds_name, d.name_si AS ds_name_si, d.name_ta AS ds_name_ta
 		FROM officer_assignment a
 		JOIN app_user u ON u.officer_id=a.officer_id
 		JOIN gn_division g ON g.id=a.gn_division_id
@@ -193,7 +194,7 @@ func (s *Server) handleHouseholdList(w http.ResponseWriter, r *http.Request) {
 		args = append(args, like, like, like, like, like)
 	}
 	sqlStr := `SELECT h.id, h.household_number, h.head_name, h.village, h.phone_mobile,
-		g.name_en AS division_name, g.gn_code,
+		g.name_en AS division_name, g.gn_code, g.gn_no,
 		(SELECT COUNT(*) FROM member m WHERE m.household_id=h.id AND m.deleted_at IS NULL) AS member_count
 		FROM household h JOIN gn_division g ON g.id=h.gn_division_id
 		WHERE ` + strings.Join(where, " AND ") + ` ORDER BY h.updated_at DESC LIMIT 500`
