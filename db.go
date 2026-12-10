@@ -20,6 +20,12 @@ var schemaSQL string
 //go:embed internal/db/seed.sql
 var seedSQL string
 
+// Idempotent lookup changes made after v0.1 (new options, retired options).
+// Applied on every start so existing installs pick them up.
+//
+//go:embed internal/db/lookup_updates.sql
+var lookupUpdatesSQL string
+
 //go:embed internal/db/divisions.sql
 var divisionsSQL string
 
@@ -77,6 +83,9 @@ func (db *DB) migrate() error {
 		if _, err := db.Exec(seedSQL); err != nil {
 			return fmt.Errorf("seed: %w", err)
 		}
+	}
+	if _, err := db.Exec(lookupUpdatesSQL); err != nil {
+		return fmt.Errorf("lookup updates: %w", err)
 	}
 	// seed the full administrative hierarchy (island-wide MOHA dataset) once
 	var g int
