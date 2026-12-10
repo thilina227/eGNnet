@@ -188,8 +188,8 @@ func (s *Server) handleHouseholdList(w http.ResponseWriter, r *http.Request) {
 		args = append(args, "%"+village+"%")
 	}
 	if q != "" {
-		where = append(where, `(h.head_name LIKE ? OR h.household_number LIKE ? OR h.id IN
-			(SELECT household_id FROM member WHERE deleted_at IS NULL AND (full_name_en LIKE ? OR full_name_si LIKE ? OR nic LIKE ?)))`)
+		where = append(where, `(h.head_name LIKE ? OR h.household_number LIKE ? OR EXISTS
+			(SELECT 1 FROM member sm WHERE sm.household_id=h.id AND sm.deleted_at IS NULL AND (sm.full_name_en LIKE ? OR sm.full_name_si LIKE ? OR sm.nic LIKE ?)))`)
 		like := "%" + q + "%"
 		args = append(args, like, like, like, like, like)
 	}

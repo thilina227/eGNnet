@@ -624,3 +624,26 @@ CREATE TABLE IF NOT EXISTS saved_filter (
   deleted_at TEXT
 );
 CREATE INDEX IF NOT EXISTS ix_saved_filter_user ON saved_filter(user_id);
+
+-- ---------- Lookup indexes for household child tables ----------
+-- The household page, reports and the Advanced search criteria filter look
+-- these tables up by household (or member). Without an index SQLite scans the
+-- whole table once per household, e.g. the "flags" criterion took ~3.7 s on a
+-- 30k-household database and ~1 ms with ix_member_flag_member. IF NOT EXISTS
+-- makes this safe on existing installs: schema.sql runs on every start.
+CREATE INDEX IF NOT EXISTS ix_member_flag_member     ON member_flag(member_id);
+CREATE INDEX IF NOT EXISTS ix_hh_service_household   ON household_service(household_id);
+CREATE INDEX IF NOT EXISTS ix_hh_event_household     ON household_event(household_id);
+CREATE INDEX IF NOT EXISTS ix_land_holding_household ON land_holding(household_id);
+CREATE INDEX IF NOT EXISTS ix_land_crop_household    ON land_crop(household_id);
+CREATE INDEX IF NOT EXISTS ix_paddy_household        ON paddy_cultivation(household_id);
+CREATE INDEX IF NOT EXISTS ix_livestock_household    ON livestock(household_id);
+CREATE INDEX IF NOT EXISTS ix_poultry_household      ON poultry(household_id);
+CREATE INDEX IF NOT EXISTS ix_appliance_household    ON appliance(household_id);
+CREATE INDEX IF NOT EXISTS ix_vehicle_household      ON vehicle(household_id);
+CREATE INDEX IF NOT EXISTS ix_equipment_household    ON equipment(household_id);
+CREATE INDEX IF NOT EXISTS ix_permit_household       ON permit(household_id);
+CREATE INDEX IF NOT EXISTS ix_loan_household         ON loan(household_id);
+CREATE INDEX IF NOT EXISTS ix_state_aid_household    ON state_aid(household_id);
+CREATE INDEX IF NOT EXISTS ix_income_src_household   ON income_source(household_id);
+CREATE INDEX IF NOT EXISTS ix_expense_household      ON monthly_expense(household_id);
