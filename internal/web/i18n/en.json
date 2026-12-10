@@ -29,7 +29,7 @@
   "email": "Email",
   "office_name": "Office / display name",
   "select_divisions": "Your GN division(s)",
-  "select_divisions_help": "Pick the division(s) you are assigned to. You can select more than one.",
+  "select_divisions_help": "Pick the GN division you are assigned to. If you cover more than one, press “Add division” to add each and then pick the next.",
   "province": "Province",
   "district": "District",
   "ds_division": "DS Division",
@@ -370,5 +370,9 @@
   "cat_cleaning": "Cleaning supplies",
   "unit_single": "unit",
   "advanced_search": "Advanced search",
-  "adv_active": "Advanced search on: {n} condition(s)"
+  "adv_active": "Advanced search on: {n} condition(s)",
+  "setup_select_gn_first": "Select a GN division first, then press “Add division”.",
+  "setup_division_required": "Select your GN division (province, district, DS division and GN division) before finishing setup.",
+  "setup_division_incomplete": "Your division selection is incomplete. Choose down to the GN division before finishing setup.",
+  "setup_division_incomplete_extra": "You started selecting another division but didn't choose its GN division. Finish selecting it, or clear the province, before finishing setup."
 }
