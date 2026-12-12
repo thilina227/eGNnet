@@ -697,7 +697,7 @@ function renderMembers(householdId, members) {
   card.innerHTML = `
     <div class="section-sub"><h3>${esc(t("members_in_household"))}</h3><button class="btn sec sm" id="addMember">+ ${esc(t("add_member"))}</button></div>
     <table><thead><tr><th></th><th>${esc(t("full_name"))}</th><th>${esc(t("relationship"))}</th><th>${esc(t("nic"))}</th>
-      <th>${esc(t("gender"))}</th><th>${esc(t("education_level"))}</th><th></th></tr></thead>
+      <th>${esc(t("gender"))}</th><th>${esc(t("education_level"))}</th><th>${esc(t("employment_type"))}</th><th></th></tr></thead>
     <tbody>${members.length ? members.map(m => `<tr>
         <td>${m.photo_path ? `<img class="avatar" src="/api/members/${esc(m.id)}/photo?v=${esc(m.updated_at)}" alt="">` : `<span class="avatar avatar-ph">${esc((m.full_name_en || m.full_name_si || "?").trim().charAt(0).toUpperCase())}</span>`}</td>
         <td>${esc(m.full_name_en || m.full_name_si) || "—"}</td>
@@ -705,9 +705,10 @@ function renderMembers(householdId, members) {
         <td>${esc(m.nic) || "—"}</td>
         <td>${esc(lookupName("gender", m.gender)) || "—"}</td>
         <td>${esc(lookupName("education_level", m.education_level)) || "—"}</td>
+        <td>${esc(lookupName("employment_type", m.employment_type)) || "—"}${m.employment_type === "pensioner" && m.pension_no ? `<div class="muted">${esc(t("pension_no"))}: ${esc(m.pension_no)}</div>` : ""}</td>
         <td style="text-align:right"><button class="btn sec sm" data-edit="${esc(m.id)}">${esc(t("edit"))}</button>
           <button class="btn danger sm" data-del="${esc(m.id)}">${esc(t("delete"))}</button></td></tr>`).join("")
-      : `<tr><td colspan="7" class="empty">—</td></tr>`}</tbody></table>`;
+      : `<tr><td colspan="8" class="empty">—</td></tr>`}</tbody></table>`;
   card.querySelector("#addMember").onclick = () => memberModal(householdId, null);
   card.querySelectorAll("[data-edit]").forEach(b => b.onclick = () => memberModal(householdId, members.find(m => m.id === b.dataset.edit)));
   card.querySelectorAll("[data-del]").forEach(b => b.onclick = async () => {
@@ -744,7 +745,13 @@ function memberModal(householdId, m) {
       <div class="field"><label>${esc(t("religion"))}</label><select id="m_rel2">${options("religion", m.religion, true)}</select></div>
       <div class="field"><label>${esc(t("ethnicity"))}</label><select id="m_eth">${options("ethnicity", m.ethnicity, true)}</select></div>
       <div class="field"><label>${esc(t("education_level"))}</label><select id="m_edu">${options("education_level", m.education_level, true)}</select></div>
+      <div class="field"><label>${esc(t("employment_type"))}</label><select id="m_emp">${options("employment_type", m.employment_type, true)}</select></div>
       <div class="field"><label>${esc(t("occupation"))}</label><input id="m_occ" value="${esc(m.occupation)}"></div>
+    </div>
+    <div class="grid g2" id="m_pension">
+      <div class="field"><label>${esc(t("pension_scheme"))}</label><select id="m_pscheme">${options("pension_scheme", m.pension_scheme, true)}</select></div>
+      <div class="field"><label>${esc(t("pension_no"))}</label><input id="m_pno" value="${esc(m.pension_no)}"></div>
+      <div class="muted" style="grid-column:1/-1;margin:-.4rem 0 .6rem">${esc(t("pension_no_hint"))}</div>
     </div>
     <label>${esc(t("flags"))}</label>
     <div class="flag-row">${flags.map(f => `<label><input type="checkbox" value="${esc(f.code)}" ${checked.has(f.code) ? "checked" : ""}> ${esc(f.name)}</label>`).join("")}</div>
@@ -753,6 +760,10 @@ function memberModal(householdId, m) {
   document.body.appendChild(bg);
   bg.querySelector("#m_cancel").onclick = () => bg.remove();
   bg.onclick = e => { if (e.target === bg) bg.remove(); };
+  // pension scheme + number only apply to pensioners
+  const empSel = bg.querySelector("#m_emp");
+  const syncPension = () => { bg.querySelector("#m_pension").style.display = empSel.value === "pensioner" ? "" : "none"; };
+  empSel.onchange = syncPension; syncPension();
 
   // photo handling
   let photoFile = null, photoRemoved = false;
@@ -779,6 +790,9 @@ function memberModal(householdId, m) {
       full_name_en: q("#m_en"), full_name_si: q("#m_si"), relationship_to_head: q("#m_rel"),
       nic: q("#m_nic"), dob: q("#m_dob"), gender: q("#m_gender"), religion: q("#m_rel2"),
       ethnicity: q("#m_eth"), education_level: q("#m_edu"), occupation: q("#m_occ"),
+      employment_type: q("#m_emp"),
+      pension_scheme: q("#m_emp") === "pensioner" ? q("#m_pscheme") : "",
+      pension_no: q("#m_emp") === "pensioner" ? q("#m_pno") : "",
       flags: Array.from(bg.querySelectorAll(".flag-row input:checked")).map(c => c.value),
     };
     try {
@@ -804,23 +818,26 @@ async function renderWelfare(householdId, welfare) {
   const progName = p => p["name_" + state.lang] || p.name_en;
   card.innerHTML = `
     <div class="section-sub"><h3>${esc(t("welfare"))}</h3></div>
-    <table><thead><tr><th>${esc(t("program"))}</th><th>${esc(t("reference"))}</th><th>${esc(t("amount"))}</th><th></th></tr></thead>
+    <table><thead><tr><th>${esc(t("program"))}</th><th>${esc(t("welfare_ref"))}</th><th>${esc(t("account_no"))}</th><th>${esc(t("amount"))}</th><th></th></tr></thead>
     <tbody>${welfare.length ? welfare.map(w => `<tr>
-        <td>${esc(w.program_name)}</td><td>${esc(w.beneficiary_ref) || "—"}</td><td>${w.amount != null ? esc(w.amount) : "—"}</td>
+        <td>${esc(w.program_name)}</td><td>${esc(w.beneficiary_ref) || "—"}</td><td>${esc(w.account_no) || "—"}</td><td>${w.amount != null ? esc(w.amount) : "—"}</td>
         <td style="text-align:right"><button class="btn danger sm" data-delw="${esc(w.id)}">${esc(t("delete"))}</button></td></tr>`).join("")
-      : `<tr><td colspan="4" class="empty">—</td></tr>`}</tbody></table>
+      : `<tr><td colspan="5" class="empty">—</td></tr>`}</tbody></table>
     <div class="toolbar" style="margin-top:.8rem">
       <div class="field"><label>${esc(t("program"))}</label><select id="w_prog">${programs.map(p => `<option value="${esc(p.id)}">${esc(progName(p))}</option>`).join("")}</select></div>
-      <div class="field"><label>${esc(t("reference"))}</label><input id="w_ref"></div>
+      <div class="field"><label>${esc(t("welfare_ref"))}</label><input id="w_ref" title="${esc(t("welfare_ref_hint"))}"></div>
+      <div class="field"><label>${esc(t("account_no"))}</label><input id="w_acct"></div>
       <div class="field"><label>${esc(t("amount"))}</label><input id="w_amt" type="number" step="0.01"></div>
       <button class="btn sec" id="w_add">+ ${esc(t("add_welfare"))}</button>
-    </div>`;
+    </div>
+    <div class="muted">${esc(t("welfare_ref_hint"))}</div>`;
   card.querySelectorAll("[data-delw]").forEach(b => b.onclick = async () => { await api("DELETE", "/api/welfare/" + b.dataset.delw); reloadHousehold(householdId); });
   card.querySelector("#w_add").onclick = async () => {
     const prog = card.querySelector("#w_prog").value; if (!prog) return;
     try {
       await api("POST", "/api/households/" + householdId + "/welfare", {
         program_id: prog, beneficiary_ref: card.querySelector("#w_ref").value.trim(),
+        account_no: card.querySelector("#w_acct").value.trim(),
         amount: parseFloat(card.querySelector("#w_amt").value) || 0,
       });
       reloadHousehold(householdId); toast(t("saved"));

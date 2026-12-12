@@ -53,6 +53,10 @@ type filterField struct {
 	Ordinal  bool   `json:"ordinal,omitempty"`  // lookup whose sort order is meaningful (income brackets)
 	expr     string // SQL expression (aliases: h household, hs housing, fin finance, m member)
 	setSQL   string // for fkSet: EXISTS template with one %s for the IN list
+	// For a text field on a household child table (e.g. welfare numbers): an
+	// EXISTS template with one %s for the condition, and the child columns
+	// (alias x) the text is matched against; any column may match.
+	textCols []string
 }
 
 // ageSQL: age in completed years from date of birth, falling back to the
@@ -73,7 +77,10 @@ var filterFields = []filterField{
 	{Key: "religion", Level: "person", Kind: fkLookup, Label: "religion", Category: "religion", expr: "m.religion"},
 	{Key: "ethnicity", Level: "person", Kind: fkLookup, Label: "ethnicity", Category: "ethnicity", expr: "m.ethnicity"},
 	{Key: "education_level", Level: "person", Kind: fkLookup, Label: "education_level", Category: "education_level", Ordinal: true, expr: "m.education_level"},
+	{Key: "employment_type", Level: "person", Kind: fkLookup, Label: "employment_type", Category: "employment_type", expr: "m.employment_type"},
 	{Key: "occupation", Level: "person", Kind: fkText, Label: "occupation", expr: "m.occupation"},
+	{Key: "pension_scheme", Level: "person", Kind: fkLookup, Label: "pension_scheme", Category: "pension_scheme", expr: "m.pension_scheme"},
+	{Key: "pension_no", Level: "person", Kind: fkText, Label: "pension_no", expr: "m.pension_no"},
 	{Key: "full_name", Level: "person", Kind: fkText, Label: "full_name", expr: "(COALESCE(m.full_name_en,'') || ' ' || COALESCE(m.full_name_si,''))"},
 	{Key: "nic", Level: "person", Kind: fkText, Label: "nic", expr: "m.nic"},
 	{Key: "member_flag", Level: "person", Kind: fkSet, Label: "flags", Category: "member_flag",
@@ -90,6 +97,8 @@ var filterFields = []filterField{
 		setSQL: "EXISTS (SELECT 1 FROM income_source x WHERE x.household_id=h.id AND x.deleted_at IS NULL AND x.source_type IN (%s))"},
 	{Key: "welfare_program", Level: "hh", Kind: fkSet, Label: "welfare", Category: "welfare_program",
 		setSQL: "EXISTS (SELECT 1 FROM welfare_enrolment x WHERE x.household_id=h.id AND x.deleted_at IS NULL AND COALESCE(x.status,'active')<>'ended' AND x.program_id IN (%s))"},
+	{Key: "welfare_number", Level: "hh", Kind: fkText, Label: "welfare_number", textCols: []string{"x.beneficiary_ref", "x.account_no"},
+		setSQL: "EXISTS (SELECT 1 FROM welfare_enrolment x WHERE x.household_id=h.id AND x.deleted_at IS NULL AND (%s))"},
 	{Key: "house_type", Level: "hh", Kind: fkLookup, Label: "house_type", Category: "house_type", expr: "hs.house_type"},
 	{Key: "wall_type", Level: "hh", Kind: fkLookup, Label: "wall_type", Category: "wall_type", expr: "hs.wall_type"},
 	{Key: "roof_type", Level: "hh", Kind: fkLookup, Label: "roof_type", Category: "roof_type", expr: "hs.roof_type"},
@@ -113,6 +122,9 @@ var filterOps = map[string][]string{
 
 func opsFor(f filterField) []string {
 	ops := filterOps[f.Kind]
+	if f.Kind == fkText && len(f.textCols) > 0 {
+		return []string{"contains", "eq", "starts"}
+	}
 	if f.Kind == fkLookup && f.Ordinal {
 		ops = append([]string{"in", "gte", "lte", "between"}, ops[1:]...)
 	}
@@ -183,6 +195,9 @@ func condition(c filterCriterion) (string, []any, error) {
 		}
 
 	case fkText:
+		if len(f.textCols) > 0 {
+			return childTextCondition(f, c.Op, v)
+		}
 		e := "COALESCE(" + f.expr + ",'')"
 		switch c.Op {
 		case "empty":
@@ -269,6 +284,31 @@ func condition(c filterCriterion) (string, []any, error) {
 		}
 	}
 	return "", nil, fmt.Errorf("unsupported field %q", c.Field)
+}
+
+// childTextCondition matches a text value against any of a child table's
+// columns, e.g. "welfare reference or account number contains 1234".
+func childTextCondition(f filterField, op, v string) (string, []any, error) {
+	if v == "" {
+		return "", nil, fmt.Errorf("a value is required for %s", f.Key)
+	}
+	var parts []string
+	var args []any
+	for _, col := range f.textCols {
+		e := "COALESCE(" + col + ",'')"
+		switch op {
+		case "contains":
+			parts = append(parts, e+" LIKE ?")
+			args = append(args, "%"+v+"%")
+		case "starts":
+			parts = append(parts, e+" LIKE ?")
+			args = append(args, v+"%")
+		default: // eq
+			parts = append(parts, "LOWER(TRIM("+e+"))=LOWER(?)")
+			args = append(args, v)
+		}
+	}
+	return fmt.Sprintf(f.setSQL, strings.Join(parts, " OR ")), args, nil
 }
 
 // buildWhere turns the spec into a WHERE clause for the target level.
@@ -391,7 +431,7 @@ func filterColumns(spec filterSpec, L map[string]string) []filterColumn {
 	}
 	for _, c := range spec.Criteria {
 		f, ok := fieldByKey(c.Field)
-		if !ok || have[f.Key] || f.Kind == fkSet || (spec.Target != "people" && f.Level == "person") {
+		if !ok || have[f.Key] || f.Kind == fkSet || f.expr == "" || (spec.Target != "people" && f.Level == "person") {
 			continue
 		}
 		have[f.Key] = true
