@@ -66,6 +66,7 @@ func (db *DB) migrate() error {
 	_, _ = db.Exec(`ALTER TABLE inventory_item ADD COLUMN item_kind TEXT NOT NULL DEFAULT 'consumable'`)
 	_, _ = db.Exec(`ALTER TABLE gn_division ADD COLUMN gn_no TEXT`)
 	_, _ = db.Exec(`ALTER TABLE app_config ADD COLUMN gn_no_seed INTEGER NOT NULL DEFAULT 0`)
+	_, _ = db.Exec(`ALTER TABLE app_config ADD COLUMN div_data_seed INTEGER NOT NULL DEFAULT 0`)
 	// ensure the single config row exists
 	if _, err := db.Exec(`INSERT OR IGNORE INTO app_config(id,setup_complete,default_language,created_at,updated_at)
 		VALUES(1,0,'en',datetime('now'),datetime('now'))`); err != nil {
@@ -87,15 +88,10 @@ func (db *DB) migrate() error {
 	if _, err := db.Exec(lookupUpdatesSQL); err != nil {
 		return fmt.Errorf("lookup updates: %w", err)
 	}
-	// seed the full administrative hierarchy (island-wide MOHA dataset) once
-	var g int
-	if err := db.QueryRow(`SELECT COUNT(*) FROM gn_division`).Scan(&g); err != nil {
+	// the full administrative hierarchy (island-wide MOHA dataset), also for
+	// databases created before it existed; versioned, see divisions_migrate.go
+	if err := db.seedDivisions(); err != nil {
 		return err
-	}
-	if g == 0 {
-		if _, err := db.Exec(divisionsSQL); err != nil {
-			return fmt.Errorf("divisions: %w", err)
-		}
 	}
 	return db.seedGNNumbers()
 }

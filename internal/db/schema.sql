@@ -453,6 +453,7 @@ CREATE TABLE IF NOT EXISTS app_config (
   log_retention_days INTEGER NOT NULL DEFAULT 180,
   issue_email     TEXT,          -- recipient group for in-app issue reports
   gn_no_seed      INTEGER NOT NULL DEFAULT 0, -- version of gn_numbers.csv applied
+  div_data_seed   INTEGER NOT NULL DEFAULT 0, -- version of the division list / clean-up applied
 
   created_at      TEXT,
   updated_at      TEXT

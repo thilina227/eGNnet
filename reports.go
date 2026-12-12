@@ -283,7 +283,7 @@ func (s *Server) handleDivisionReport(w http.ResponseWriter, r *http.Request) {
 		return k
 	}
 
-	drow, _ := s.db.queryMaps(`SELECT g.gn_no, g.name_en, g.name_si, g.name_ta, d.name_en AS ds_name
+	drow, _ := s.db.queryMaps(`SELECT g.gn_no, g.name_en, g.name_si, g.name_ta, d.name_en AS ds_name_en, d.name_si AS ds_name_si, d.name_ta AS ds_name_ta
 		FROM gn_division g JOIN ds_division d ON d.id=g.ds_division_id WHERE g.id=?`, id)
 	if len(drow) == 0 {
 		http.Error(w, "not found", 404)
@@ -297,7 +297,7 @@ func (s *Server) handleDivisionReport(w http.ResponseWriter, r *http.Request) {
 
 	var b strings.Builder
 	divName := gnLabel(D["gn_no"], D["name_"+lang], D["name_en"])
-	fmt.Fprintf(&b, `<h1>%s — %s</h1><p class="muted">%s: %s</p>`, tr("gn_division"), divName, tr("ds_division"), esc(D["ds_name"]))
+	fmt.Fprintf(&b, `<h1>%s — %s</h1><p class="muted">%s: %s</p>`, tr("gn_division"), divName, tr("ds_division"), esc(localName(D["ds_name_"+lang], D["ds_name_en"])))
 	fmt.Fprintf(&b, `<div class="kv"><div><b>%s</b>%d</div><div><b>%s</b>%d</div></div>`,
 		html.EscapeString(tr("households")), hhCount, html.EscapeString(tr("members")), memCount)
 
@@ -337,4 +337,12 @@ func gnLabel(no, name, nameEn any) string {
 		return c + " · " + n
 	}
 	return n
+}
+
+// localName is a division name in the report's language, else the English one.
+func localName(name, nameEn any) any {
+	if s, _ := name.(string); s != "" {
+		return s
+	}
+	return nameEn
 }
