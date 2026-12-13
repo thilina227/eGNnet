@@ -143,13 +143,17 @@ function wireDivisionCascade(scope, p) {
   const prov = scope.querySelector(`#${p}_prov`), dist = scope.querySelector(`#${p}_dist`),
         ds = scope.querySelector(`#${p}_ds`), gn = scope.querySelector(`#${p}_gn`);
   const nameOf = o => o["name_" + state.lang] || o.name_en;
+  // provinces, districts and DS divisions are listed in the alphabetical order
+  // of the language shown (the server sorts by English name); GN divisions
+  // keep their GN-number order
+  const byName = rows => rows.slice().sort((a, b) => nameOf(a).localeCompare(nameOf(b), state.lang));
   const fill = (sel, rows, ph, labelFn) => { sel.innerHTML = `<option value="">${esc(ph)}</option>` +
     rows.map(r => `<option value="${esc(r.id)}">${esc(labelFn(r))}</option>`).join(""); };
-  api("GET", "/api/provinces").then(rows => fill(prov, rows, t("province"), nameOf));
+  api("GET", "/api/provinces").then(rows => fill(prov, byName(rows), t("province"), nameOf));
   prov.onchange = async () => { dist.innerHTML = ds.innerHTML = gn.innerHTML = "";
-    if (prov.value) fill(dist, await api("GET", "/api/districts?province=" + prov.value), t("district"), nameOf); };
+    if (prov.value) fill(dist, byName(await api("GET", "/api/districts?province=" + prov.value)), t("district"), nameOf); };
   dist.onchange = async () => { ds.innerHTML = gn.innerHTML = "";
-    if (dist.value) fill(ds, await api("GET", "/api/ds-divisions?district=" + dist.value), t("ds_division"), nameOf); };
+    if (dist.value) fill(ds, byName(await api("GET", "/api/ds-divisions?district=" + dist.value)), t("ds_division"), nameOf); };
   ds.onchange = async () => { gn.innerHTML = "";
     if (ds.value) fill(gn, await api("GET", "/api/gn-divisions?ds=" + ds.value), t("gn_division"), r => gnPrefix(r) + nameOf(r)); };
   return gn;
@@ -320,7 +324,7 @@ async function renderDashboard() {
       <div class="ws-banner-main">
         <span class="ws-banner-label">${esc(t("current_division"))}</span>
         <span class="ws-banner-name">${esc(divLabel(d))}</span>
-        ${d && d.ds_name ? `<small>${esc(d.ds_name)}</small>` : ""}
+        ${dsLabel(d) ? `<small>${esc(dsLabel(d))}</small>` : ""}
       </div>
       ${state.myDivisions.length > 1 ? `<button class="btn sec sm" id="db_switch">${esc(t("switch_division"))}</button>` : ""}
     </div>
@@ -1850,7 +1854,7 @@ function renderReports() {
       <table><thead><tr><th>${esc(t("gn_division"))}</th><th>${esc(t("ds_division"))}</th><th></th></tr></thead>
       <tbody>${activeDiv() ? `<tr>
           <td>${esc(divLabel(activeDiv()))}</td>
-          <td>${esc(activeDiv().ds_name || "")}</td>
+          <td>${esc(dsLabel(activeDiv()))}</td>
           <td style="text-align:right"><a class="btn sec sm" href="/report/division/${esc(state.activeDivision)}?lang=${esc(state.lang)}" target="_blank" rel="noopener">${esc(t("open_report"))}</a></td></tr>`
         : `<tr><td colspan="3" class="empty">—</td></tr>`}</tbody></table>
       <h3 style="margin-top:1.4rem">${esc(t("household_reports"))}</h3>
