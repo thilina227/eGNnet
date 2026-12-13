@@ -203,6 +203,9 @@ CREATE TABLE IF NOT EXISTS member (
   occupation     TEXT,
   occupation_detail TEXT,
   job_status     TEXT,
+  employment_type TEXT,             -- lookup: employment_type
+  pension_scheme TEXT,              -- lookup: pension_scheme (pensioners)
+  pension_no     TEXT,              -- Department of Pensions pension number
   mobile         TEXT,
   email          TEXT,
   photo_path     TEXT,
@@ -255,7 +258,8 @@ CREATE TABLE IF NOT EXISTS welfare_enrolment (
   household_id    TEXT NOT NULL REFERENCES household(id),
   member_id       TEXT REFERENCES member(id),
   program_id      TEXT NOT NULL REFERENCES welfare_program(id),
-  beneficiary_ref TEXT,
+  beneficiary_ref TEXT,             -- scheme's beneficiary / household reference no.
+  account_no      TEXT,             -- bank account the benefit is paid into
   amount          REAL,
   status          TEXT,             -- active | suspended | ended
   start_date      TEXT,

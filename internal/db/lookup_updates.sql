@@ -19,3 +19,26 @@ UPDATE lookup_option SET active=0,
   name_si='50000ට වැඩි (පැරණි පරාසය)',
   name_ta='50,000 க்கு மேல் (பழைய வரம்பு)'
   WHERE id='income_bracket:gt_50000';
+
+-- 2026-12: employment type per member, and pension scheme for pensioners
+-- (requested by the GN office for Advanced search).
+INSERT OR IGNORE INTO lookup_option(id,category,code,name_en,name_si,name_ta,sort_order) VALUES('employment_type:government','employment_type','government','Government service','රජයේ සේවය','அரச சேவை',0);
+INSERT OR IGNORE INTO lookup_option(id,category,code,name_en,name_si,name_ta,sort_order) VALUES('employment_type:semi_government','employment_type','semi_government','Semi-government / state corporation','අර්ධ රාජ්‍ය / රාජ්‍ය සංස්ථා','அரை அரச / அரச கூட்டுத்தாபனம்',1);
+INSERT OR IGNORE INTO lookup_option(id,category,code,name_en,name_si,name_ta,sort_order) VALUES('employment_type:private','employment_type','private','Private sector','පෞද්ගලික අංශය','தனியார் துறை',2);
+INSERT OR IGNORE INTO lookup_option(id,category,code,name_en,name_si,name_ta,sort_order) VALUES('employment_type:self_employed','employment_type','self_employed','Self-employed','ස්වයං රැකියා','சுயதொழில்',3);
+INSERT OR IGNORE INTO lookup_option(id,category,code,name_en,name_si,name_ta,sort_order) VALUES('employment_type:business','employment_type','business','Business','ව්‍යාපාර','வியாபாரம்',4);
+INSERT OR IGNORE INTO lookup_option(id,category,code,name_en,name_si,name_ta,sort_order) VALUES('employment_type:agriculture','employment_type','agriculture','Farming / fishing','ගොවිතැන / ධීවර','விவசாயம் / மீன்பிடி',5);
+INSERT OR IGNORE INTO lookup_option(id,category,code,name_en,name_si,name_ta,sort_order) VALUES('employment_type:daily_wage','employment_type','daily_wage','Daily wage / casual labour','දෛනික වැටුප් / අනියම් කම්කරු','நாட்கூலி / தற்காலிகத் தொழில்',6);
+INSERT OR IGNORE INTO lookup_option(id,category,code,name_en,name_si,name_ta,sort_order) VALUES('employment_type:foreign','employment_type','foreign','Foreign employment','විදේශ රැකියා','வெளிநாட்டு வேலைவாய்ப்பு',7);
+INSERT OR IGNORE INTO lookup_option(id,category,code,name_en,name_si,name_ta,sort_order) VALUES('employment_type:pensioner','employment_type','pensioner','Pensioner','විශ්‍රාම වැටුප් ලාභී','ஓய்வூதியர்',8);
+INSERT OR IGNORE INTO lookup_option(id,category,code,name_en,name_si,name_ta,sort_order) VALUES('employment_type:unemployed','employment_type','unemployed','Unemployed','රැකියා විරහිත','வேலையற்றவர்',9);
+INSERT OR IGNORE INTO lookup_option(id,category,code,name_en,name_si,name_ta,sort_order) VALUES('employment_type:student','employment_type','student','Student','ශිෂ්‍ය','மாணவர்',10);
+INSERT OR IGNORE INTO lookup_option(id,category,code,name_en,name_si,name_ta,sort_order) VALUES('employment_type:household_duties','employment_type','household_duties','Household duties','ගෘහ කටයුතු','வீட்டுப் பணி',11);
+INSERT OR IGNORE INTO lookup_option(id,category,code,name_en,name_si,name_ta,sort_order) VALUES('employment_type:unable','employment_type','unable','Unable to work (illness / disability)','රෝග / ආබාධ නිසා රැකියා කළ නොහැකි','நோய் / இயலாமையால் வேலை செய்ய முடியாதவர்',12);
+INSERT OR IGNORE INTO lookup_option(id,category,code,name_en,name_si,name_ta,sort_order) VALUES('employment_type:other','employment_type','other','Other','වෙනත්','வேறு',13);
+INSERT OR IGNORE INTO lookup_option(id,category,code,name_en,name_si,name_ta,sort_order) VALUES('pension_scheme:public_service','pension_scheme','public_service','Public service pension (Dept. of Pensions)','රාජ්‍ය සේවා විශ්‍රාම වැටුප (විශ්‍රාම වැටුප් දෙපාර්තමේන්තුව)','அரச சேவை ஓய்வூதியம் (ஓய்வூதியத் திணைக்களம்)',0);
+INSERT OR IGNORE INTO lookup_option(id,category,code,name_en,name_si,name_ta,sort_order) VALUES('pension_scheme:wop','pension_scheme','wop','Widows'' / orphans'' pension (W&OP)','වැන්දඹු හා අනත්දරු විශ්‍රාම වැටුප','விதவைகள் மற்றும் அநாதைகள் ஓய்வூதியம்',1);
+INSERT OR IGNORE INTO lookup_option(id,category,code,name_en,name_si,name_ta,sort_order) VALUES('pension_scheme:farmers','pension_scheme','farmers','Farmers'' pension','ගොවි විශ්‍රාම වැටුප','விவசாயிகள் ஓய்வூதியம்',2);
+INSERT OR IGNORE INTO lookup_option(id,category,code,name_en,name_si,name_ta,sort_order) VALUES('pension_scheme:fishermen','pension_scheme','fishermen','Fishermen''s pension','ධීවර විශ්‍රාම වැටුප','மீனவர் ஓய்வூதியம்',3);
+INSERT OR IGNORE INTO lookup_option(id,category,code,name_en,name_si,name_ta,sort_order) VALUES('pension_scheme:self_employed','pension_scheme','self_employed','Self-employed persons'' pension','ස්වයං රැකියාලාභී විශ්‍රාම වැටුප','சுயதொழிலாளர் ஓய்வூதியம்',4);
+INSERT OR IGNORE INTO lookup_option(id,category,code,name_en,name_si,name_ta,sort_order) VALUES('pension_scheme:other','pension_scheme','other','Other pension','වෙනත් විශ්‍රාම වැටුප','வேறு ஓய்வூதியம்',5);
