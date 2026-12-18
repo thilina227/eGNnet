@@ -264,7 +264,7 @@ function renderLogin() {
 
 // ---------- app shell ----------
 function renderApp() {
-  const nav = [["dashboard", t("dashboard")], ["households", t("households")], ["inventory", t("inventory")], ["diary", t("diary")], ["transfers", t("transfers")], ["reports", t("reports")], ["settings", t("settings")]];
+  const nav = [["dashboard", t("dashboard")], ["households", t("households")], ["inventory", t("inventory")], ["diary", t("diary")], ["transfers", t("transfers")], ["documents", t("document_reports")], ["reports", t("reports")], ["settings", t("settings")]];
   root.innerHTML = `
   <header class="app-header"><div class="row">
     <div class="brand">${esc(t("app_short"))}<small>${esc(state.me.officer_name || t("app_title"))}</small></div>
@@ -310,6 +310,7 @@ function renderCurrent() {
   if (state.view.name === "inventory") return renderInventory();
   if (state.view.name === "diary") return renderDiary();
   if (state.view.name === "transfers") return renderTransfers();
+  if (state.view.name === "documents") return renderDocuments();
   if (state.view.name === "reports") return renderReports();
   if (state.view.name === "settings") return renderSettings();
 }
@@ -1838,6 +1839,235 @@ function transferModal(x) {
       else await api("PUT", "/api/transfers/" + x.id, payload);
       bg.remove(); loadTransfers(document.getElementById("view")); toast(t("saved"));
     } catch (e) { toast(e.message); }
+  };
+}
+
+// ---------- document reports ----------
+// The register of certificates / applications the officer issues or certifies
+// (character certificates, residence certificates, NIC applications...), with
+// pictures of the document, the requester and their ID card.
+const docFilter = { type: "", status: "", from: "", to: "", q: "" };
+const DOC_STATUSES = ["pending", "issued", "forwarded", "rejected"];
+const DOC_PHOTO_KINDS = ["document", "requester", "id_card", "other"];
+const docStatusBadge = { pending: "warn", issued: "resolved", forwarded: "acknowledged", rejected: "error" };
+
+function docTypeLabel(d) {
+  const name = lookupName("document_type", d.doc_type);
+  if (d.doc_type === "other" && d.doc_type_other) return d.doc_type_other;
+  return d.doc_type_other ? name + " — " + d.doc_type_other : name;
+}
+function docQuery() {
+  const qs = new URLSearchParams();
+  for (const k of ["type", "status", "from", "to", "q"]) if (docFilter[k]) qs.set(k, docFilter[k]);
+  return qs;
+}
+
+async function renderDocuments() {
+  const view = document.getElementById("view");
+  view.innerHTML = `
+    <div class="card">
+      <div class="section-sub"><h2>${esc(t("document_reports"))}</h2>
+        <div><a class="btn sec sm" id="doc_print" target="_blank" rel="noopener">${esc(t("print_register"))}</a>
+        <button class="btn sm" id="doc_add">+ ${esc(t("add_document_report"))}</button></div></div>
+      <p class="muted" style="margin-top:-.4rem">${esc(t("document_reports_help"))}</p>
+      <div class="toolbar">
+        <div class="field"><label>${esc(t("document_type"))}</label><select id="doc_type">
+          <option value="">${esc(t("all"))}</option>${(state.lookups.document_type || []).map(o => `<option value="${esc(o.code)}" ${docFilter.type === o.code ? "selected" : ""}>${esc(o.name)}</option>`).join("")}</select></div>
+        <div class="field"><label>${esc(t("status"))}</label><select id="doc_status">
+          <option value="">${esc(t("all"))}</option>${DOC_STATUSES.map(st => `<option value="${st}" ${docFilter.status === st ? "selected" : ""}>${esc(t("doc_status_" + st))}</option>`).join("")}</select></div>
+        <div class="field"><label>${esc(t("from_date"))}</label><input id="doc_from" type="date" value="${esc(docFilter.from)}"></div>
+        <div class="field"><label>${esc(t("to_date"))}</label><input id="doc_to" type="date" value="${esc(docFilter.to)}"></div>
+        <div class="field grow"><label>${esc(t("search"))}</label><input id="doc_q" value="${esc(docFilter.q)}" placeholder="${esc(t("full_name"))}, ${esc(t("nic"))}, ${esc(t("reference_no"))}"></div>
+      </div>
+      <div id="docList"></div>
+    </div>`;
+  const reload = () => loadDocuments(view);
+  view.querySelector("#doc_type").onchange = e => { docFilter.type = e.target.value; reload(); };
+  view.querySelector("#doc_status").onchange = e => { docFilter.status = e.target.value; reload(); };
+  view.querySelector("#doc_from").onchange = e => { docFilter.from = e.target.value; reload(); };
+  view.querySelector("#doc_to").onchange = e => { docFilter.to = e.target.value; reload(); };
+  let deb;
+  view.querySelector("#doc_q").oninput = e => { docFilter.q = e.target.value; clearTimeout(deb); deb = setTimeout(reload, 250); };
+  view.querySelector("#doc_add").onclick = () => documentModal(null);
+  reload();
+}
+
+async function loadDocuments(view) {
+  const el = view.querySelector("#docList");
+  if (!el) return;
+  const qs = docQuery();
+  const pr = view.querySelector("#doc_print");
+  if (pr) { const q2 = new URLSearchParams(qs); q2.set("lang", state.lang); pr.href = "/report/documents?" + q2.toString(); }
+  const rows = await api("GET", "/api/documents?" + qs.toString()).catch(() => []);
+  el.innerHTML = `<table><thead><tr>
+      <th>${esc(t("request_date"))}</th><th>${esc(t("document_type"))}</th><th>${esc(t("reference_no"))}</th>
+      <th>${esc(t("requester"))}</th><th>${esc(t("status"))}</th><th>${esc(t("doc_photos"))}</th><th></th></tr></thead>
+    <tbody>${rows.length ? rows.map(d => `<tr>
+        <td>${esc(d.request_date) || "—"}${d.issue_date ? `<div class="muted">${esc(t("issue_date"))}: ${esc(d.issue_date)}</div>` : ""}</td>
+        <td><strong>${esc(docTypeLabel(d))}</strong>${d.purpose ? `<div class="muted">${esc(d.purpose)}</div>` : ""}</td>
+        <td>${esc(d.reference_no) || "—"}</td>
+        <td>${esc(d.requester_name) || "—"}${d.requester_nic ? `<div class="muted">${esc(t("nic"))}: ${esc(d.requester_nic)}</div>` : ""}</td>
+        <td><span class="badge badge-${docStatusBadge[d.status] || "info"}">${esc(t("doc_status_" + d.status))}</span></td>
+        <td>${d.photo_count ? `📷 ${esc(d.photo_count)}` : "—"}</td>
+        <td style="text-align:right;white-space:nowrap">
+          <a class="btn sec sm" href="/report/document/${esc(d.id)}?lang=${esc(state.lang)}" target="_blank" rel="noopener">${esc(t("print_report"))}</a>
+          <button class="btn sec sm" data-edit="${esc(d.id)}">${esc(t("edit"))}</button>
+          <button class="btn danger sm" data-del="${esc(d.id)}">${esc(t("delete"))}</button></td></tr>`).join("")
+      : `<tr><td colspan="7" class="empty">${esc(t("no_documents"))}</td></tr>`}</tbody></table>`;
+  el.querySelectorAll("[data-edit]").forEach(b => b.onclick = async () => {
+    try { documentModal(await api("GET", "/api/documents/" + b.dataset.edit)); } catch (e) { toast(e.message); }
+  });
+  el.querySelectorAll("[data-del]").forEach(b => b.onclick = async () => {
+    if (!confirm(t("confirm_delete"))) return;
+    await api("DELETE", "/api/documents/" + b.dataset.del); loadDocuments(view);
+  });
+}
+
+// documentModal adds or edits a record. Pictures picked here (and pictures
+// removed) are only applied on Save, so Cancel leaves the record untouched.
+function documentModal(d) {
+  d = d || {};
+  const isNew = !d.id;
+  let recId = d.id || "";
+  const today = new Date().toISOString().slice(0, 10);
+  let linkedMember = d.requester_member_id ? { id: d.requester_member_id, name: d.requester_name, nic: d.requester_nic } : null;
+  const existing = (d.photos || []).slice();
+  const removed = new Set();
+  const pending = []; // {file, kind, url}
+  const bg = document.createElement("div");
+  bg.className = "modal-bg";
+  bg.innerHTML = `<div class="modal wide">
+    <h2>${esc(isNew ? t("add_document_report") : t("edit"))}</h2>
+    <h3 class="doc-sec">${esc(t("document_details"))}</h3>
+    <div class="grid g2">
+      <div class="field"><label>${esc(t("document_type"))} *</label><select id="dm_type">${options("document_type", d.doc_type, true)}</select></div>
+      <div class="field" id="dm_other_wrap"><label>${esc(t("doc_type_other"))}</label><input id="dm_other" value="${esc(d.doc_type_other)}"></div>
+      <div class="field"><label>${esc(t("reference_no"))}</label><input id="dm_ref" value="${esc(d.reference_no)}"></div>
+      <div class="field"><label>${esc(t("status"))}</label><select id="dm_status">${DOC_STATUSES.map(st => `<option value="${st}" ${(d.status || "pending") === st ? "selected" : ""}>${esc(t("doc_status_" + st))}</option>`).join("")}</select></div>
+      <div class="field"><label>${esc(t("request_date"))}</label><input id="dm_req" type="date" value="${esc(d.request_date || today)}"></div>
+      <div class="field"><label>${esc(t("issue_date"))}</label><input id="dm_iss" type="date" value="${esc(d.issue_date)}"></div>
+      <div class="field" style="grid-column:1/-1"><label>${esc(t("purpose"))}</label><input id="dm_purpose" value="${esc(d.purpose)}"></div>
+    </div>
+    <h3 class="doc-sec">${esc(t("requester"))}</h3>
+    <div class="field doc-req-search"><label>${esc(t("requester_search"))}</label><input id="dm_find" autocomplete="off"><div class="doc-req-results" id="dm_results"></div></div>
+    <div id="dm_linked"></div>
+    <p class="muted" style="margin:.2rem 0 .6rem">${esc(t("requester_manual_hint"))}</p>
+    <div class="grid g2">
+      <div class="field"><label>${esc(t("full_name"))}</label><input id="dm_name" value="${esc(d.requester_name)}"></div>
+      <div class="field"><label>${esc(t("nic"))}</label><input id="dm_nic" value="${esc(d.requester_nic)}"></div>
+      <div class="field"><label>${esc(t("address"))}</label><input id="dm_addr" value="${esc(d.requester_address)}"></div>
+      <div class="field"><label>${esc(t("phone_mobile"))}</label><input id="dm_phone" value="${esc(d.requester_phone)}"></div>
+      <div class="field" style="grid-column:1/-1"><label>${esc(t("note"))}</label><textarea id="dm_note" rows="2">${esc(d.note)}</textarea></div>
+    </div>
+    <h3 class="doc-sec">${esc(t("doc_photos"))}</h3>
+    <div class="doc-photo-add">
+      <div class="field"><label>${esc(t("picture_type"))}</label><select id="dm_kind">${DOC_PHOTO_KINDS.map(k => `<option value="${k}">${esc(t("photo_kind_" + k))}</option>`).join("")}</select></div>
+      <label class="btn sec sm">+ ${esc(t("add_pictures"))}<input type="file" id="dm_files" accept="image/jpeg,image/png,image/webp" multiple hidden></label>
+      <span class="muted">${esc(t("doc_photo_hint"))}</span>
+    </div>
+    <div class="doc-photos" id="dm_photos"></div>
+    <div class="row-actions"><button class="btn sec" id="dm_cancel">${esc(t("cancel"))}</button><button class="btn" id="dm_save">${esc(t("save"))}</button></div></div>`;
+  document.body.appendChild(bg);
+  const $ = s => bg.querySelector(s);
+  const close = () => { pending.forEach(p => URL.revokeObjectURL(p.url)); bg.remove(); };
+  $("#dm_cancel").onclick = close;
+  bg.onclick = e => { if (e.target === bg) close(); };
+
+  const syncOther = () => { $("#dm_other_wrap").style.visibility = $("#dm_type").value ? "" : "hidden"; };
+  $("#dm_type").onchange = syncOther; syncOther();
+
+  // requester: link a member of the division, or type details by hand
+  const drawLinked = () => {
+    $("#dm_linked").innerHTML = linkedMember ? `<div class="doc-linked">✓ ${esc(t("requester_linked"))}: <strong>${esc(linkedMember.name || "")}</strong>
+      ${linkedMember.nic ? `· ${esc(linkedMember.nic)}` : ""} <button type="button" class="btn sec sm" id="dm_unlink">${esc(t("unlink"))}</button></div>` : "";
+    const u = $("#dm_unlink");
+    if (u) u.onclick = () => { linkedMember = null; drawLinked(); };
+  };
+  drawLinked();
+  let deb;
+  $("#dm_find").oninput = e => {
+    clearTimeout(deb);
+    const q = e.target.value.trim();
+    deb = setTimeout(async () => {
+      const box = $("#dm_results");
+      if (q.length < 2) { box.innerHTML = ""; return; }
+      const rows = await api("GET", "/api/document-requesters?q=" + encodeURIComponent(q)).catch(() => []);
+      box.innerHTML = rows.length ? rows.map(m => `<button type="button" data-id="${esc(m.id)}">
+          <strong>${esc(m.full_name_en || m.full_name_si || "—")}</strong>
+          <span class="muted">${m.nic ? esc(m.nic) + " · " : ""}${esc(t("household_number"))} ${esc(m.household_number || "—")}</span></button>`).join("")
+        : `<div class="muted" style="padding:.4rem .6rem">—</div>`;
+      box.querySelectorAll("[data-id]").forEach(b => b.onclick = () => {
+        const m = rows.find(x => x.id === b.dataset.id);
+        const name = m.full_name_en || m.full_name_si || "";
+        linkedMember = { id: m.id, name, nic: m.nic };
+        $("#dm_name").value = name;
+        $("#dm_nic").value = m.nic || "";
+        if (m.address) $("#dm_addr").value = m.address;
+        if (m.phone) $("#dm_phone").value = m.phone;
+        box.innerHTML = ""; $("#dm_find").value = "";
+        drawLinked();
+      });
+    }, 250);
+  };
+
+  // pictures
+  const drawPhotos = () => {
+    const kept = existing.filter(p => !removed.has(p.id));
+    // a new (not yet saved) picture can still change what it shows
+    const tile = (src, kind, attr, extra, pendingIdx) => `<figure class="doc-photo${pendingIdx !== undefined ? " pending" : ""}"><a href="${src}" target="_blank" rel="noopener"><img src="${src}" alt=""></a>
+      <figcaption>${pendingIdx !== undefined
+        ? `<select data-kind="${pendingIdx}" title="${esc(t("photo_pending"))}">${DOC_PHOTO_KINDS.map(k => `<option value="${k}" ${k === kind ? "selected" : ""}>${esc(t("photo_kind_" + k))}</option>`).join("")}</select>`
+        : `<span>${esc(t("photo_kind_" + kind))}${extra || ""}</span>`}<button type="button" class="btn danger sm" ${attr}>✕</button></figcaption></figure>`;
+    $("#dm_photos").innerHTML = kept.map(p => tile("/api/document-photos/" + encodeURIComponent(p.id), p.kind, `data-rm="${esc(p.id)}"`)).join("")
+      + pending.map((p, i) => tile(p.url, p.kind, `data-rmp="${i}"`, "", i)).join("")
+      || `<p class="muted">${esc(t("no_photo"))}</p>`;
+    $("#dm_photos").querySelectorAll("[data-kind]").forEach(sel => sel.onchange = () => { pending[Number(sel.dataset.kind)].kind = sel.value; });
+    $("#dm_photos").querySelectorAll("[data-rm]").forEach(b => b.onclick = () => { removed.add(b.dataset.rm); drawPhotos(); });
+    $("#dm_photos").querySelectorAll("[data-rmp]").forEach(b => b.onclick = () => {
+      const [p] = pending.splice(Number(b.dataset.rmp), 1); URL.revokeObjectURL(p.url); drawPhotos();
+    });
+  };
+  drawPhotos();
+  $("#dm_files").onchange = e => {
+    for (const f of e.target.files) {
+      if (f.size > 5 * 1024 * 1024) { toast(t("photo_too_large") + ": " + f.name); continue; }
+      pending.push({ file: f, kind: $("#dm_kind").value, url: URL.createObjectURL(f) });
+    }
+    e.target.value = "";
+    drawPhotos();
+  };
+
+  $("#dm_save").onclick = async () => {
+    const q = s => $(s).value.trim();
+    const payload = {
+      doc_type: q("#dm_type"), doc_type_other: q("#dm_other"), reference_no: q("#dm_ref"), status: q("#dm_status"),
+      request_date: q("#dm_req"), issue_date: q("#dm_iss"), purpose: q("#dm_purpose"),
+      requester_member_id: linkedMember ? linkedMember.id : "",
+      requester_name: q("#dm_name"), requester_nic: q("#dm_nic"), requester_address: q("#dm_addr"),
+      requester_phone: q("#dm_phone"), note: q("#dm_note"),
+    };
+    if (!payload.doc_type) return toast(t("doc_need_type"));
+    if (!payload.requester_name && !payload.requester_nic && !linkedMember) return toast(t("doc_need_requester"));
+    const btn = $("#dm_save"); btn.disabled = true;
+    try {
+      // recId survives a failed picture upload, so pressing Save again updates
+      // the record that was just created instead of adding a second one
+      if (!recId) { payload.gn_division_id = state.activeDivision; recId = (await api("POST", "/api/documents", payload)).id; }
+      else await api("PUT", "/api/documents/" + recId, payload);
+      for (const pid of Array.from(removed)) { await api("DELETE", "/api/document-photos/" + pid); removed.delete(pid); existing.splice(existing.findIndex(p => p.id === pid), 1); }
+      while (pending.length) {
+        const p = pending[0];
+        const fd = new FormData(); fd.append("photo", p.file); fd.append("kind", p.kind);
+        const res = await fetch("/api/documents/" + recId + "/photos", { method: "POST", body: fd });
+        if (!res.ok) { const e = await res.json().catch(() => ({})); throw new Error(p.file.name + ": " + (e.error || t("photo_upload_failed"))); }
+        existing.push({ id: (await res.json()).id, kind: p.kind });
+        pending.shift(); URL.revokeObjectURL(p.url);
+      }
+      close(); loadDocuments(document.getElementById("view")); toast(t("saved"));
+    } catch (e) {
+      toast(e.message); btn.disabled = false; drawPhotos();
+      loadDocuments(document.getElementById("view"));
+    }
   };
 }
 
