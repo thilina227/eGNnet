@@ -822,15 +822,14 @@ async function renderWelfare(householdId, welfare) {
   const progName = p => p["name_" + state.lang] || p.name_en;
   card.innerHTML = `
     <div class="section-sub"><h3>${esc(t("welfare"))}</h3></div>
-    <table><thead><tr><th>${esc(t("program"))}</th><th>${esc(t("welfare_ref"))}</th><th>${esc(t("account_no"))}</th><th>${esc(t("amount"))}</th><th></th></tr></thead>
+    <table><thead><tr><th>${esc(t("program"))}</th><th>${esc(t("welfare_ref"))}</th><th>${esc(t("amount"))}</th><th></th></tr></thead>
     <tbody>${welfare.length ? welfare.map(w => `<tr>
-        <td>${esc(w.program_name)}</td><td>${esc(w.beneficiary_ref) || "—"}</td><td>${esc(w.account_no) || "—"}</td><td>${w.amount != null ? esc(w.amount) : "—"}</td>
+        <td>${esc(w.program_name)}</td><td>${esc(w.beneficiary_ref) || "—"}</td><td>${w.amount != null ? esc(w.amount) : "—"}</td>
         <td style="text-align:right"><button class="btn danger sm" data-delw="${esc(w.id)}">${esc(t("delete"))}</button></td></tr>`).join("")
-      : `<tr><td colspan="5" class="empty">—</td></tr>`}</tbody></table>
+      : `<tr><td colspan="4" class="empty">—</td></tr>`}</tbody></table>
     <div class="toolbar" style="margin-top:.8rem">
       <div class="field"><label>${esc(t("program"))}</label><select id="w_prog">${programs.map(p => `<option value="${esc(p.id)}">${esc(progName(p))}</option>`).join("")}</select></div>
       <div class="field"><label>${esc(t("welfare_ref"))}</label><input id="w_ref" title="${esc(t("welfare_ref_hint"))}"></div>
-      <div class="field"><label>${esc(t("account_no"))}</label><input id="w_acct"></div>
       <div class="field"><label>${esc(t("amount"))}</label><input id="w_amt" type="number" step="0.01"></div>
       <button class="btn sec" id="w_add">+ ${esc(t("add_welfare"))}</button>
     </div>
@@ -841,7 +840,6 @@ async function renderWelfare(householdId, welfare) {
     try {
       await api("POST", "/api/households/" + householdId + "/welfare", {
         program_id: prog, beneficiary_ref: card.querySelector("#w_ref").value.trim(),
-        account_no: card.querySelector("#w_acct").value.trim(),
         amount: parseFloat(card.querySelector("#w_amt").value) || 0,
       });
       reloadHousehold(householdId); toast(t("saved"));

@@ -11,7 +11,7 @@ import (
 )
 
 // TestEmploymentPensionWelfareNumbers covers member employment type, the
-// pension number for pensioners, welfare reference/account numbers, and the
+// pension number for pensioners, welfare reference number (no bank account), and the
 // Advanced search filters on them.
 func TestEmploymentPensionWelfareNumbers(t *testing.T) {
 	dir := t.TempDir()
@@ -78,10 +78,16 @@ func TestEmploymentPensionWelfareNumbers(t *testing.T) {
 	call(200, "POST", "/api/households/"+h2+"/welfare", map[string]any{"program_id": "wp_aswesuma",
 		"beneficiary_ref": " HH-0042-77 ", "account_no": "8001234567"})
 
-	var ref, acct string
-	db.QueryRow(`SELECT beneficiary_ref, account_no FROM welfare_enrolment WHERE household_id=?`, h2).Scan(&ref, &acct)
-	if ref != "HH-0042-77" || acct != "8001234567" {
-		t.Fatalf("welfare numbers not saved/trimmed: %q %q", ref, acct)
+	var ref string
+	db.QueryRow(`SELECT beneficiary_ref FROM welfare_enrolment WHERE household_id=?`, h2).Scan(&ref)
+	if ref != "HH-0042-77" {
+		t.Fatalf("welfare reference not saved/trimmed: %q", ref)
+	}
+	// bank account numbers are not stored at all: the column must not exist
+	var acctCols int
+	db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('welfare_enrolment') WHERE name='account_no'`).Scan(&acctCols)
+	if acctCols != 0 {
+		t.Fatal("welfare_enrolment.account_no should not exist")
 	}
 
 	run := func(target string, c ...map[string]any) []string {
@@ -105,9 +111,34 @@ func TestEmploymentPensionWelfareNumbers(t *testing.T) {
 	eq("pension no", run("people", map[string]any{"field": "pension_no", "op": "contains", "value": "123456"}), "Retired Teacher")
 	eq("hh with a pensioner", run("households", map[string]any{"field": "employment_type", "op": "in", "values": []string{"pensioner"}}), "1")
 	eq("welfare ref", run("households", map[string]any{"field": "welfare_number", "op": "eq", "value": "hh-0042-77"}), "2")
-	eq("welfare account", run("households", map[string]any{"field": "welfare_number", "op": "starts", "value": "8001"}), "2")
+	eq("welfare bank account not stored", run("households", map[string]any{"field": "welfare_number", "op": "starts", "value": "8001"}), "")
 	eq("welfare none", run("households", map[string]any{"field": "welfare_number", "op": "contains", "value": "999"}), "")
 	eq("welfare in people mode", run("people", map[string]any{"field": "welfare_number", "op": "contains", "value": "0042"}), "Shop Owner")
 	// child-table text fields only allow match operators
 	call(400, "POST", "/api/filter", map[string]any{"criteria": []map[string]any{{"field": "welfare_number", "op": "empty"}}})
+}
+
+// TestDropWelfareAccountNo checks that a database from an earlier dev build,
+// which had a welfare bank account column, loses that column on the next start.
+func TestDropWelfareAccountNo(t *testing.T) {
+	db, err := openDB(filepath.Join(t.TempDir(), "old.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := db.migrate(); err != nil {
+		t.Fatal(err)
+	}
+	// simulate the earlier dev build's schema
+	if _, err := db.Exec(`ALTER TABLE welfare_enrolment ADD COLUMN account_no TEXT`); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.migrate(); err != nil {
+		t.Fatal(err)
+	}
+	var n int
+	db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('welfare_enrolment') WHERE name='account_no'`).Scan(&n)
+	if n != 0 {
+		t.Fatal("account_no column was not dropped")
+	}
 }

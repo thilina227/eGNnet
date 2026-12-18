@@ -97,7 +97,7 @@ var filterFields = []filterField{
 		setSQL: "EXISTS (SELECT 1 FROM income_source x WHERE x.household_id=h.id AND x.deleted_at IS NULL AND x.source_type IN (%s))"},
 	{Key: "welfare_program", Level: "hh", Kind: fkSet, Label: "welfare", Category: "welfare_program",
 		setSQL: "EXISTS (SELECT 1 FROM welfare_enrolment x WHERE x.household_id=h.id AND x.deleted_at IS NULL AND COALESCE(x.status,'active')<>'ended' AND x.program_id IN (%s))"},
-	{Key: "welfare_number", Level: "hh", Kind: fkText, Label: "welfare_number", textCols: []string{"x.beneficiary_ref", "x.account_no"},
+	{Key: "welfare_number", Level: "hh", Kind: fkText, Label: "welfare_number", textCols: []string{"x.beneficiary_ref"},
 		setSQL: "EXISTS (SELECT 1 FROM welfare_enrolment x WHERE x.household_id=h.id AND x.deleted_at IS NULL AND (%s))"},
 	{Key: "house_type", Level: "hh", Kind: fkLookup, Label: "house_type", Category: "house_type", expr: "hs.house_type"},
 	{Key: "wall_type", Level: "hh", Kind: fkLookup, Label: "wall_type", Category: "wall_type", expr: "hs.wall_type"},
