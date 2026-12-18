@@ -106,6 +106,19 @@ func (s *Server) routes() http.Handler {
 	mux.Handle("PUT /api/transfers/{id}", s.auth(s.handleTransferUpdate))
 	mux.Handle("DELETE /api/transfers/{id}", s.auth(s.handleTransferDelete))
 
+	// --- document reports (certificates / applications issued, with pictures) ---
+	mux.Handle("GET /api/documents", s.auth(s.handleDocList))
+	mux.Handle("POST /api/documents", s.auth(s.handleDocCreate))
+	mux.Handle("GET /api/documents/{id}", s.auth(s.handleDocGet))
+	mux.Handle("PUT /api/documents/{id}", s.auth(s.handleDocUpdate))
+	mux.Handle("DELETE /api/documents/{id}", s.auth(s.handleDocDelete))
+	mux.Handle("POST /api/documents/{id}/photos", s.auth(s.handleDocPhotoUpload))
+	mux.Handle("GET /api/document-photos/{pid}", s.auth(s.handleDocPhotoGet))
+	mux.Handle("DELETE /api/document-photos/{pid}", s.auth(s.handleDocPhotoDelete))
+	mux.Handle("GET /api/document-requesters", s.auth(s.handleDocRequesterSearch))
+	mux.Handle("GET /report/documents", s.auth(s.handleDocRegisterReport))
+	mux.Handle("GET /report/document/{id}", s.auth(s.handleDocReport))
+
 	// --- in-app issue / feedback reporting ---
 	mux.Handle("GET /api/issues", s.auth(s.handleIssueList))
 	mux.Handle("POST /api/issues", s.auth(s.handleIssueCreate))

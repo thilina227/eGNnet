@@ -618,6 +618,50 @@ CREATE TABLE IF NOT EXISTS work_transfer (
 );
 CREATE INDEX IF NOT EXISTS ix_transfer_div ON work_transfer(gn_division_id, transfer_date);
 
+-- ---------- Document reports ----------
+-- The register of documents the GN officer issues or certifies for people:
+-- character certificates, residence certificates, NIC applications, income
+-- certificates, permits and so on. Each record notes the document type
+-- (lookup: document_type), who asked for it (optionally linked to a member in
+-- the division; name/NIC are copied so the record stays readable if the member
+-- record changes) and its status. Division-scoped.
+CREATE TABLE IF NOT EXISTS document_report (
+  id                  TEXT PRIMARY KEY,
+  gn_division_id      TEXT NOT NULL REFERENCES gn_division(id),
+  doc_type            TEXT NOT NULL,          -- lookup: document_type
+  doc_type_other      TEXT,                   -- free text when doc_type = other
+  reference_no        TEXT,                   -- officer's / certificate number
+  request_date        TEXT,
+  issue_date          TEXT,
+  status              TEXT NOT NULL DEFAULT 'pending', -- pending | issued | forwarded | rejected
+  purpose             TEXT,                   -- what the document is needed for
+  requester_member_id TEXT REFERENCES member(id),
+  requester_name      TEXT,
+  requester_nic       TEXT,
+  requester_address   TEXT,
+  requester_phone     TEXT,
+  note                TEXT,
+  user_id             TEXT,                   -- who recorded it
+  created_at          TEXT NOT NULL,
+  updated_at          TEXT NOT NULL,
+  deleted_at          TEXT
+);
+CREATE INDEX IF NOT EXISTS ix_docrep_div    ON document_report(gn_division_id, request_date);
+CREATE INDEX IF NOT EXISTS ix_docrep_member ON document_report(requester_member_id);
+
+-- Pictures attached to a document report (a scan/photo of the document, the
+-- requester, their ID card...). Files live in <app-data>/documents/<report-id>/,
+-- like member photos; this table only holds the file name.
+CREATE TABLE IF NOT EXISTS document_report_photo (
+  id          TEXT PRIMARY KEY,
+  report_id   TEXT NOT NULL REFERENCES document_report(id),
+  kind        TEXT NOT NULL DEFAULT 'document', -- document | requester | id_card | other
+  file_name   TEXT NOT NULL,
+  caption     TEXT,
+  created_at  TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_docrep_photo ON document_report_photo(report_id);
+
 -- ---------- Saved criteria filters (per user) ----------
 CREATE TABLE IF NOT EXISTS saved_filter (
   id         TEXT PRIMARY KEY,
