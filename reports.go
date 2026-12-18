@@ -221,11 +221,11 @@ func (s *Server) handleHouseholdReport(w http.ResponseWriter, r *http.Request) {
 	welfare, _ := s.db.queryMaps(`SELECT we.*, p.name_en AS program_name FROM welfare_enrolment we
 		JOIN welfare_program p ON p.id=we.program_id WHERE we.household_id=? AND we.deleted_at IS NULL`, id)
 	if len(welfare) > 0 {
-		fmt.Fprintf(&b, `<h2>%s</h2><table><thead><tr><th>%s</th><th>%s</th><th>%s</th><th>%s</th></tr></thead><tbody>`,
-			tr("welfare"), tr("program"), tr("welfare_ref"), tr("account_no"), tr("amount"))
+		fmt.Fprintf(&b, `<h2>%s</h2><table><thead><tr><th>%s</th><th>%s</th><th>%s</th></tr></thead><tbody>`,
+			tr("welfare"), tr("program"), tr("welfare_ref"), tr("amount"))
 		for _, we := range welfare {
-			fmt.Fprintf(&b, `<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>`, esc(orNil(we["program_name"])),
-				esc(orNil(we["beneficiary_ref"])), esc(orNil(we["account_no"])), esc(orNil(we["amount"])))
+			fmt.Fprintf(&b, `<tr><td>%s</td><td>%s</td><td>%s</td></tr>`, esc(orNil(we["program_name"])),
+				esc(orNil(we["beneficiary_ref"])), esc(orNil(we["amount"])))
 		}
 		b.WriteString(`</tbody></table>`)
 	}

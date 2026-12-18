@@ -259,7 +259,6 @@ CREATE TABLE IF NOT EXISTS welfare_enrolment (
   member_id       TEXT REFERENCES member(id),
   program_id      TEXT NOT NULL REFERENCES welfare_program(id),
   beneficiary_ref TEXT,             -- scheme's beneficiary / household reference no.
-  account_no      TEXT,             -- bank account the benefit is paid into
   amount          REAL,
   status          TEXT,             -- active | suspended | ended
   start_date      TEXT,
