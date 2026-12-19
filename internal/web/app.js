@@ -307,6 +307,7 @@ function setActiveNav() {
 
 function renderCurrent() {
   setActiveNav();
+  if (upd.status) renderUpdateBanner(); // Settings shows it even after "Later"
   if (state.view.name === "dashboard") return renderDashboard();
   if (state.view.name === "households") return renderHouseholds();
   if (state.view.name === "household") return renderHousehold(state.view.id);
@@ -1206,7 +1207,9 @@ async function renderSettings() {
 // clicks "Update now", and eGNnet only restarts when they click "Restart now".
 const upd = { status: null, timer: null, dismissed: sessionStorage.getItem("updDismissed") || "" };
 
-function updKey(st) { return st ? st.state + ":" + ((st.latest || st.installed || {}).name || "") : ""; }
+// "Later" / ✕ hides the banner until eGNnet is next opened (started_at changes
+// on every start); a new state (e.g. installed → restart) shows it again.
+function updKey(st) { return st ? st.started_at + "|" + st.state + ":" + ((st.latest || st.installed || {}).name || "") : ""; }
 function updName(st) { const r = (st && (st.installed || st.latest)) || {}; return r.tag === "dev" ? (r.name || "dev") : (r.tag || r.name || ""); }
 
 function scheduleUpdatePoll(ms) {
@@ -1218,7 +1221,9 @@ async function pollUpdate() {
   try { upd.status = await api("GET", "/api/update/status"); } catch (e) { return scheduleUpdatePoll(5 * 60 * 1000); }
   renderUpdateBanner();
   if (state.view.name === "settings") renderUpdateCard(document.getElementById("view"));
-  scheduleUpdatePoll(["downloading", "checking"].includes(upd.status.state) ? 1000 : 5 * 60 * 1000);
+  const s = upd.status.state;
+  // fast while busy; every 10s until the first background check (≈20s after start) has run
+  scheduleUpdatePoll(["downloading", "checking"].includes(s) ? 1000 : s === "idle" ? 10000 : 5 * 60 * 1000);
 }
 
 function updProgress(st) {
@@ -1231,7 +1236,9 @@ function renderUpdateBanner() {
   const st = upd.status;
   if (!el) return;
   const show = st && ["available", "downloading", "ready"].includes(st.state) || (st && st.state === "error" && st.latest);
-  if (!show || (upd.dismissed === updKey(st) && st.state !== "downloading")) { el.innerHTML = ""; return; }
+  // dismissed banners stay hidden on other pages; Settings always shows a waiting update
+  const hidden = upd.dismissed === updKey(st) && st.state !== "downloading" && state.view.name !== "settings";
+  if (!show || hidden) { el.innerHTML = ""; return; }
   const name = esc(updName(st));
   let msg = "", btns = "";
   if (st.state === "available") {
@@ -1253,7 +1260,8 @@ function renderUpdateBanner() {
       `<button class="btn sec sm" data-upd="later">${esc(t("update_later"))}</button>`;
   }
   el.innerHTML = `<div class="update-banner update-${esc(st.state)}"><span class="update-icon">⟳</span>
-    <span class="update-msg">${msg}</span><span class="update-btns">${btns}</span></div>`;
+    <span class="update-msg">${msg}</span><span class="update-btns">${btns}</span>
+    ${st.state !== "downloading" ? `<button class="update-close" data-upd="later" title="${esc(t("close"))}" aria-label="${esc(t("close"))}">✕</button>` : ""}</div>`;
   wireUpdateButtons(el);
 }
 

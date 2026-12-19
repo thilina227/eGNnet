@@ -29,6 +29,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -57,6 +58,10 @@ const (
 	updError       = "error"       // last check or install failed (see Error)
 	updUnsupported = "unsupported" // local/unversioned build or platform with no release binary
 )
+
+// processStarted identifies this run of eGNnet, so the page can hide a banner
+// the officer dismissed until eGNnet is next opened.
+var processStarted = time.Now()
 
 type releaseInfo struct {
 	Tag         string `json:"tag"`
@@ -423,11 +428,20 @@ func (u *updater) expectedSum(ctx context.Context, url string) (string, error) {
 	}
 	for _, line := range strings.Split(string(b), "\n") {
 		f := strings.Fields(line)
-		if len(f) == 2 && strings.TrimPrefix(f[1], "*") == u.asset && len(f[0]) == 64 {
+		if len(f) == 2 && len(f[0]) == 64 && sumsFileName(f[1]) == u.asset {
 			return strings.ToLower(f[0]), nil
 		}
 	}
 	return "", fmt.Errorf("the release has no checksum for %s", u.asset)
+}
+
+// sumsFileName normalises a file name from SHA256SUMS.txt: sha256sum marks
+// binary mode with "*", and release.yml runs `sha256sum ./*`, so names come out
+// as "./eGNnet.exe".
+func sumsFileName(name string) string {
+	name = strings.TrimPrefix(name, "*")
+	name = strings.ReplaceAll(name, "\\", "/")
+	return path.Base(name)
 }
 
 // cleanup removes leftovers of a previous update: the replaced exe (*.old) and
@@ -495,6 +509,7 @@ func (u *updater) status() map[string]any {
 		"error":           u.errMsg,
 		"error_code":      u.errCode,
 		"releases_url":    "https://github.com/" + u.repo + "/releases",
+		"started_at":      processStarted.UTC().Format(time.RFC3339Nano),
 		"progress":        map[string]int64{"done": u.done, "total": u.total},
 	}
 	if !u.checkedAt.IsZero() {
