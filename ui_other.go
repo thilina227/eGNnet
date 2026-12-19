@@ -14,7 +14,9 @@ import (
 // runUI on Linux/macOS opens the default browser and keeps serving until the
 // process is interrupted (Ctrl+C / SIGTERM) or the server fails.
 func runUI(o uiOptions) {
-	go func() { time.Sleep(600 * time.Millisecond); openBrowser(o.URL) }()
+	if !o.Restarted { // after an update restart the officer's open tab reconnects by itself
+		go func() { time.Sleep(600 * time.Millisecond); openBrowser(o.URL) }()
+	}
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
 	select {

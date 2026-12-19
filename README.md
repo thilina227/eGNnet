@@ -113,3 +113,22 @@ On Ubuntu you can also just run `go build -o egnnet .` natively.
 The release version comes from the [`VERSION`](VERSION) file; each release is tagged
 `v<VERSION>-build.<run>`. Bump `VERSION` to roll the base version. Every binary reports its
 own build at `GET /api/version`.
+
+## In-app updates
+
+A running eGNnet checks GitHub for a newer build of its own channel: production builds follow
+the latest versioned release, dev builds follow the rolling `dev` pre-release. It checks about
+20 seconds after start-up and then every 6 hours (officers can turn this off, or click
+**Check now**, under **Settings → App updates**). It only *tells* the officer; nothing changes
+until they approve:
+
+1. **Update now** downloads the binary for this platform next to the running exe and verifies it
+   against the release's `SHA256SUMS.txt`. The running exe is renamed to `*.old` and the new file
+   takes its place (a failed checksum leaves everything untouched).
+2. **Restart now** stops the server, starts the new exe and exits. **Later** is fine too: the new
+   version starts the next time eGNnet is opened. The `*.old` file is removed on the next start.
+
+Notes: local builds without release ldflags don't update. If eGNnet sits in a folder the officer
+can't write to (e.g. Program Files without admin rights), the app links to the release page
+instead. For testing, `EGNNET_UPDATE_API=http://127.0.0.1:PORT` points the updater at a fake
+GitHub API. Code: `updater.go`.

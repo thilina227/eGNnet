@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"time"
 	"unsafe"
 
 	webview2 "github.com/jchv/go-webview2"
@@ -110,6 +111,11 @@ func runUI(o uiOptions) {
 // runWindow shows the native app window and blocks until it is closed.
 // It returns false if the window could not be created.
 func runWindow(o uiOptions) bool {
+	if o.Restarted {
+		// Give the previous copy's WebView2 processes a moment to exit before
+		// this copy opens the same WebView2 profile.
+		time.Sleep(time.Second)
+	}
 	width, height, maximize := initialWindowSize()
 
 	w := webview2.NewWithOptions(webview2.WebViewOptions{
@@ -162,7 +168,9 @@ func runWindow(o uiOptions) bool {
 // officer dismisses the "eGNnet is running" message — there's no console window
 // in a GUI build, so this message is how they close it.
 func runBrowserMode(o uiOptions) {
-	openBrowser(o.URL)
+	if !o.Restarted { // after an update restart the officer's open tab reconnects by itself
+		openBrowser(o.URL)
+	}
 	done := make(chan struct{})
 	go func() {
 		select {
