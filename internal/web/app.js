@@ -630,6 +630,45 @@ function wireCritRow(row, list, redraw) {
 }
 
 // ---------- household detail / edit ----------
+// Deleting a household takes its members, welfare enrolments and assets out of
+// every list, search, report and count, so the officer gets a warning dialog
+// that names the household and what goes with it before anything happens.
+function confirmDeleteHousehold(id, H, memberCount) {
+  const bg = document.createElement("div");
+  bg.className = "modal-bg";
+  const label = [H.household_number, H.head_name].filter(Boolean).join(" · ") || "—";
+  bg.innerHTML = `<div class="modal" role="alertdialog" aria-labelledby="hdTitle" aria-describedby="hdWarn">
+    <h2 id="hdTitle">${esc(t("delete_household_title"))}</h2>
+    <div class="warn-box" id="hdWarn">
+      <strong>⚠ ${esc(t("delete_household_warn"))}</strong>
+      <p>${esc(t("delete_household_detail"))}</p>
+    </div>
+    <dl class="hd-facts">
+      <dt>${esc(t("household_number"))} / ${esc(t("head_name"))}</dt><dd>${esc(label)}</dd>
+      <dt>${esc(t("members"))}</dt><dd>${esc(String(memberCount))}</dd>
+    </dl>
+    <div class="row-actions">
+      <button class="btn sec" id="hd_cancel">${esc(t("cancel"))}</button>
+      <button class="btn danger-solid" id="hd_ok">${esc(t("delete_household"))}</button></div></div>`;
+  document.body.appendChild(bg);
+  const close = () => { bg.remove(); document.removeEventListener("keydown", onKey); };
+  const onKey = e => { if (e.key === "Escape") close(); };
+  document.addEventListener("keydown", onKey);
+  bg.querySelector("#hd_cancel").onclick = close;
+  bg.onclick = e => { if (e.target === bg) close(); };
+  bg.querySelector("#hd_cancel").focus();
+  const ok = bg.querySelector("#hd_ok");
+  ok.onclick = async () => {
+    ok.disabled = true;
+    try {
+      await api("DELETE", "/api/households/" + id);
+      close();
+      toast(t("household_deleted"));
+      state.view = { name: "households" }; renderCurrent();
+    } catch (e) { ok.disabled = false; toast(e.message); }
+  };
+}
+
 async function renderHousehold(id) {
   const view = document.getElementById("view");
   let hh = { household: {}, housing: {}, members: [], welfare: [] };
@@ -669,7 +708,9 @@ async function renderHousehold(id) {
           <option value="1" ${String(HS.has_electricity) === "1" ? "selected" : ""}>${esc(t("yes"))}</option>
           <option value="0" ${String(HS.has_electricity) === "0" ? "selected" : ""}>${esc(t("no"))}</option></select></div>
       </div>
-      <div class="row-actions"><button class="btn" id="h_save">${esc(t("save"))}</button></div>
+      <div class="row-actions">
+        ${id ? `<button class="btn danger" id="h_del" style="margin-right:auto">${esc(t("delete_household"))}</button>` : ""}
+        <button class="btn" id="h_save">${esc(t("save"))}</button></div>
     </div>
     <div class="card" id="membersCard"></div>
     <div class="card" id="welfareCard"></div>
@@ -696,6 +737,7 @@ async function renderHousehold(id) {
     } catch (e) { toast(e.message); }
   };
   root.querySelector("#h_save").onclick = save;
+  if (id) root.querySelector("#h_del").onclick = () => confirmDeleteHousehold(id, H, (hh.members || []).length);
 
   renderMembers(id, hh.members || []);
   renderWelfare(id, hh.welfare || []);
