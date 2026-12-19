@@ -462,5 +462,10 @@
   "update_channel_dev": "Dev preview builds",
   "update_last_checked": "Last checked",
   "update_never": "Never",
-  "update_auto_check": "Check for updates automatically (every few hours while eGNnet is open)"
+  "update_auto_check": "Check for updates automatically (every few hours while eGNnet is open)",
+  "delete_household": "Delete household",
+  "delete_household_title": "Delete this household?",
+  "delete_household_warn": "Warning: this cannot be undone from the app.",
+  "delete_household_detail": "The household and all its members, welfare enrolments, assets and housing details will be removed from every list, search, report and count.",
+  "household_deleted": "Household deleted"
 }
