@@ -66,7 +66,8 @@ func fakeGitHub(t *testing.T, asset string, payload []byte, sum string) *httptes
 	})
 	mux.HandleFunc("/dl/"+asset, func(w http.ResponseWriter, r *http.Request) { w.Write(payload) })
 	mux.HandleFunc("/dl/SHA256SUMS.txt", func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprintf(w, "%s  %s\n%s  other-file\n", sum, asset, sum)
+		// exactly what release.yml's `sha256sum ./*` writes
+		fmt.Fprintf(w, "%s  ./other-file\n%s  ./%s\n", sum, sum, asset)
 	})
 	srv = httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
@@ -176,6 +177,14 @@ func TestUpdaterChecksumMismatchKeepsExe(t *testing.T) {
 	// The update is still offered so the officer can retry.
 	if u.status()["latest"] == nil {
 		t.Fatal("failed install should keep the offered update")
+	}
+}
+
+func TestSumsFileName(t *testing.T) {
+	for _, in := range []string{"eGNnet.exe", "./eGNnet.exe", "*eGNnet.exe", "*./eGNnet.exe", "dist/eGNnet.exe"} {
+		if got := sumsFileName(in); got != "eGNnet.exe" {
+			t.Errorf("sumsFileName(%q)=%q", in, got)
+		}
 	}
 }
 
