@@ -17,6 +17,7 @@ var webFS embed.FS
 type Server struct {
 	db       *DB
 	log      *appLogger
+	backup   *backupManager
 	dataDir  string // per-user writable app-data folder (photos, logs, db)
 	sessions sync.Map // token -> session
 }
@@ -30,7 +31,7 @@ type session struct {
 }
 
 func newServer(db *DB, lg *appLogger, dataDir string) *Server {
-	return &Server{db: db, log: lg, dataDir: dataDir}
+	return &Server{db: db, log: lg, dataDir: dataDir, backup: newBackupManager(db, dataDir, lg)}
 }
 
 func (s *Server) routes() http.Handler {
@@ -134,6 +135,12 @@ func (s *Server) routes() http.Handler {
 	mux.Handle("PUT /api/admin/log-config", s.auth(s.handleLogConfigSet))
 	mux.Handle("POST /api/admin/logs/sweep", s.auth(s.handleLogSweep))
 	mux.Handle("GET /api/admin/logs/export", s.auth(s.handleLogExport))
+
+	// --- scheduled local backups (admin settings) ---
+	mux.Handle("GET /api/admin/backups", s.auth(s.handleBackupList))
+	mux.Handle("PUT /api/admin/backup-config", s.auth(s.handleBackupConfigSet))
+	mux.Handle("POST /api/admin/backups/run", s.auth(s.handleBackupRun))
+	mux.Handle("GET /api/admin/backups/{name}", s.auth(s.handleBackupDownload))
 
 	// --- criteria filter + exports (households / people) ---
 	mux.Handle("GET /api/filter/fields", s.auth(s.handleFilterFields))

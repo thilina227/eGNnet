@@ -63,6 +63,7 @@ func main() {
 		fmt.Sprintf("eGNnet %s env=%s commit=%s", version, appEnv, commit))
 
 	srv := newServer(db, logger, dataDir)
+	srv.backup.start() // daily local backup + retention, in the background
 	httpSrv := &http.Server{
 		Handler:      srv.routes(),
 		ReadTimeout:  20 * time.Second,
