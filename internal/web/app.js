@@ -284,6 +284,7 @@ function renderApp() {
       <button class="btn sec sm" id="logout">${esc(t("logout"))}</button>
     </div>
   </div></header>
+  <div id="updateBanner"></div>
   <main id="view"></main>`;
 
   root.querySelectorAll("[data-nav]").forEach(a => a.onclick = e => { e.preventDefault(); state.view = { name: a.dataset.nav }; renderCurrent(); });
@@ -296,6 +297,8 @@ function renderApp() {
     renderApp();
   };
   renderCurrent();
+  if (upd.status) renderUpdateBanner();
+  if (!upd.timer) pollUpdate();
 }
 
 function setActiveNav() {
@@ -1146,6 +1149,7 @@ async function renderSettings() {
       <div class="stat"><div class="n">${(cfg.archives || []).length}</div><div class="l">${esc(t("archived_files"))}</div></div>
     </div>
     <div class="card" id="myDivisionsCard"></div>
+    <div class="card" id="updateCard"></div>
     <div class="card" id="issuesCard"></div>
     <div class="card">
       <h2>${esc(t("log_retention"))}</h2>
@@ -1191,7 +1195,160 @@ async function renderSettings() {
   view.querySelector("#f_q").oninput = e => { logFilter.q = e.target.value; clearTimeout(deb); deb = setTimeout(reload, 250); };
   loadLogTable(view);
   renderMyDivisionsCard(view);
+  renderUpdateCard(view);
+  pollUpdate();
   renderIssuesCard(view);
+}
+
+// ---------- app updates (GitHub Releases; the officer approves every install) ----------
+// The server checks for a newer release in the background; the page polls the
+// local status and shows a banner. Nothing is downloaded until the officer
+// clicks "Update now", and eGNnet only restarts when they click "Restart now".
+const upd = { status: null, timer: null, dismissed: sessionStorage.getItem("updDismissed") || "" };
+
+function updKey(st) { return st ? st.state + ":" + ((st.latest || st.installed || {}).name || "") : ""; }
+function updName(st) { const r = (st && (st.installed || st.latest)) || {}; return r.tag === "dev" ? (r.name || "dev") : (r.tag || r.name || ""); }
+
+function scheduleUpdatePoll(ms) {
+  clearTimeout(upd.timer);
+  upd.timer = setTimeout(pollUpdate, ms);
+}
+
+async function pollUpdate() {
+  try { upd.status = await api("GET", "/api/update/status"); } catch (e) { return scheduleUpdatePoll(5 * 60 * 1000); }
+  renderUpdateBanner();
+  if (state.view.name === "settings") renderUpdateCard(document.getElementById("view"));
+  scheduleUpdatePoll(["downloading", "checking"].includes(upd.status.state) ? 1000 : 5 * 60 * 1000);
+}
+
+function updProgress(st) {
+  const p = st.progress || {};
+  return p.total > 0 ? Math.min(100, Math.round(100 * p.done / p.total)) + "%" : fmtBytes(p.done);
+}
+
+function renderUpdateBanner() {
+  const el = document.getElementById("updateBanner");
+  const st = upd.status;
+  if (!el) return;
+  const show = st && ["available", "downloading", "ready"].includes(st.state) || (st && st.state === "error" && st.latest);
+  if (!show || (upd.dismissed === updKey(st) && st.state !== "downloading")) { el.innerHTML = ""; return; }
+  const name = esc(updName(st));
+  let msg = "", btns = "";
+  if (st.state === "available") {
+    msg = t("update_available_msg").replace("{v}", name);
+    btns = `<button class="btn sm" data-upd="install">${esc(t("update_now"))}</button>
+      <button class="btn sec sm" data-upd="notes">${esc(t("update_whats_new"))}</button>
+      <button class="btn sec sm" data-upd="later">${esc(t("update_later"))}</button>`;
+  } else if (st.state === "downloading") {
+    msg = t("update_downloading_msg").replace("{v}", name) + " " + esc(updProgress(st));
+  } else if (st.state === "ready") {
+    msg = t("update_ready_msg").replace("{v}", name);
+    btns = `<button class="btn sm" data-upd="restart">${esc(t("update_restart_now"))}</button>
+      <button class="btn sec sm" data-upd="later">${esc(t("update_later"))}</button>`;
+  } else {
+    msg = esc(t("update_failed_msg")) + " " + esc(st.error);
+    btns = (st.error_code === "not_writable"
+      ? `<a class="btn sm" href="${esc((st.latest && st.latest.url) || st.releases_url)}" target="_blank" rel="noopener">${esc(t("update_download_page"))}</a>`
+      : `<button class="btn sm" data-upd="install">${esc(t("update_try_again"))}</button>`) +
+      `<button class="btn sec sm" data-upd="later">${esc(t("update_later"))}</button>`;
+  }
+  el.innerHTML = `<div class="update-banner update-${esc(st.state)}"><span class="update-icon">⟳</span>
+    <span class="update-msg">${msg}</span><span class="update-btns">${btns}</span></div>`;
+  wireUpdateButtons(el);
+}
+
+function wireUpdateButtons(scope) {
+  scope.querySelectorAll("[data-upd]").forEach(b => b.onclick = () => updateAction(b.dataset.upd));
+}
+
+async function updateAction(what) {
+  const st = upd.status || {};
+  try {
+    if (what === "check") { upd.status = await api("POST", "/api/update/check"); toast(t(upd.status.state === "up_to_date" ? "update_up_to_date" : "update_checked")); }
+    else if (what === "install") { upd.status = await api("POST", "/api/update/install"); }
+    else if (what === "restart") { return restartForUpdate(); }
+    else if (what === "notes") { return showUpdateNotes(st); }
+    else if (what === "later") { upd.dismissed = updKey(st); sessionStorage.setItem("updDismissed", upd.dismissed); }
+  } catch (e) { toast(e.message); }
+  pollUpdate();
+}
+
+function showUpdateNotes(st) {
+  const r = st.latest || st.installed || {};
+  const bg = document.createElement("div"); bg.className = "modal-bg";
+  bg.innerHTML = `<div class="modal"><h2>${esc(t("update_whats_new"))}: ${esc(updName(st))}</h2>
+    <div class="update-notes">${esc(r.notes || "")}</div>
+    <div class="toolbar" style="margin-top:1rem;justify-content:flex-end">
+      ${r.url ? `<a class="btn sec" href="${esc(r.url)}" target="_blank" rel="noopener">${esc(t("update_release_page"))}</a>` : ""}
+      ${st.state === "available" ? `<button class="btn" data-upd="install">${esc(t("update_now"))}</button>` : ""}
+      <button class="btn sec" data-close>${esc(t("close"))}</button></div></div>`;
+  document.body.appendChild(bg);
+  bg.onclick = e => { if (e.target === bg || e.target.hasAttribute("data-close")) bg.remove(); };
+  bg.querySelectorAll("[data-upd]").forEach(b => b.onclick = () => { bg.remove(); updateAction(b.dataset.upd); });
+}
+
+// Restart: the server stops, starts the new exe and exits. In the app window
+// the window is replaced; in a browser tab we wait for the new copy and reload.
+async function restartForUpdate() {
+  const before = await api("GET", "/api/version").catch(() => ({}));
+  try { await api("POST", "/api/update/restart"); } catch (e) { return toast(e.message); }
+  clearTimeout(upd.timer);
+  const bg = document.createElement("div"); bg.className = "modal-bg";
+  bg.innerHTML = `<div class="modal"><h2>${esc(t("update_restarting"))}</h2><p class="muted">${esc(t("update_restarting_help"))}</p></div>`;
+  document.body.appendChild(bg);
+  const started = Date.now();
+  const wait = async () => {
+    try {
+      const v = await fetch("/api/version", { cache: "no-store" }).then(r => r.json());
+      if (v.version !== before.version || v.commit !== before.commit) return location.reload();
+    } catch (e) {}
+    if (Date.now() - started > 90000) {
+      bg.querySelector(".modal").innerHTML = `<h2>${esc(t("update_restarting"))}</h2><p>${esc(t("update_restart_slow"))}</p>`;
+      return;
+    }
+    setTimeout(wait, 1000);
+  };
+  setTimeout(wait, 1500);
+}
+
+// Settings → App updates card
+function renderUpdateCard(view) {
+  const el = view && view.querySelector("#updateCard");
+  const st = upd.status;
+  if (!el || !st) return;
+  const chan = st.channel === "prod" ? t("update_channel_prod") : st.channel === "dev" ? t("update_channel_dev") : "—";
+  const stateText = {
+    idle: t("update_state_idle"), checking: t("update_state_checking"), up_to_date: t("update_up_to_date"),
+    available: t("update_available_msg").replace("{v}", esc(updName(st))),
+    downloading: t("update_downloading_msg").replace("{v}", esc(updName(st))) + " " + esc(updProgress(st)),
+    ready: t("update_ready_msg").replace("{v}", esc(updName(st))),
+    error: esc(t("update_failed_msg")) + " " + esc(st.error),
+    unsupported: esc(t("update_unsupported")),
+  }[st.state] || esc(st.state);
+  const busy = ["checking", "downloading"].includes(st.state);
+  el.innerHTML = `
+    <h2>${esc(t("app_updates"))}</h2>
+    <p class="muted">${esc(t("app_updates_help"))}</p>
+    <table class="kv"><tbody>
+      <tr><th>${esc(t("update_current_version"))}</th><td>${esc(st.current_version)} <small class="muted">(${esc(st.commit)})</small></td></tr>
+      <tr><th>${esc(t("update_channel"))}</th><td>${esc(chan)}</td></tr>
+      <tr><th>${esc(t("update_last_checked"))}</th><td>${esc(st.last_checked ? new Date(st.last_checked).toLocaleString() : t("update_never"))}</td></tr>
+      <tr><th>${esc(t("status"))}</th><td>${stateText}</td></tr>
+    </tbody></table>
+    <div class="toolbar" style="margin-top:.8rem">
+      ${st.state !== "unsupported" ? `<button class="btn sec" data-upd="check" ${busy || st.state === "ready" ? "disabled" : ""}>${esc(t("update_check_now"))}</button>` : ""}
+      ${st.state === "available" || (st.state === "error" && st.latest && st.error_code !== "not_writable") ? `<button class="btn" data-upd="install">${esc(t("update_now"))}</button>` : ""}
+      ${st.latest || st.installed ? `<button class="btn sec" data-upd="notes">${esc(t("update_whats_new"))}</button>` : ""}
+      ${st.state === "ready" ? `<button class="btn" data-upd="restart">${esc(t("update_restart_now"))}</button>` : ""}
+      <a class="btn sec" href="${esc(st.releases_url)}" target="_blank" rel="noopener">${esc(t("update_release_page"))}</a>
+    </div>
+    ${st.state !== "unsupported" ? `<label class="check-row"><input type="checkbox" id="upd_auto" ${st.auto_check ? "checked" : ""}> ${esc(t("update_auto_check"))}</label>` : ""}`;
+  wireUpdateButtons(el);
+  const auto = el.querySelector("#upd_auto");
+  if (auto) auto.onchange = async () => {
+    try { upd.status = await api("PUT", "/api/update/config", { auto_check: auto.checked }); toast(t("saved")); }
+    catch (e) { toast(e.message); auto.checked = !auto.checked; }
+  };
 }
 
 // ---------- settings: my GN divisions (add / remove after setup) ----------

@@ -13,17 +13,19 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 )
 
 func main() {
 	var (
-		addr     = flag.String("addr", "127.0.0.1:8777", "listen address")
-		dbPath   = flag.String("db", "", "path to SQLite database file (default: alongside the executable)")
-		noOpen   = flag.Bool("no-open", false, "server only: do not open an app window or browser")
-		browser  = flag.Bool("browser", false, "open in the default web browser instead of the app window (Windows)")
-		devtools = flag.Bool("devtools", false, "enable the right-click menu and developer tools in the app window (Windows)")
+		addr      = flag.String("addr", "127.0.0.1:8777", "listen address")
+		dbPath    = flag.String("db", "", "path to SQLite database file (default: alongside the executable)")
+		noOpen    = flag.Bool("no-open", false, "server only: do not open an app window or browser")
+		browser   = flag.Bool("browser", false, "open in the default web browser instead of the app window (Windows)")
+		devtools  = flag.Bool("devtools", false, "enable the right-click menu and developer tools in the app window (Windows)")
+		restarted = flag.Bool(restartFlag, false, "internal: started by eGNnet itself after installing an update")
 	)
 	flag.Parse()
 
@@ -37,6 +39,11 @@ func main() {
 	// Claim the port first: if another copy of eGNnet already owns it, bring
 	// that copy forward instead of starting a second server on the same data.
 	ln, err := net.Listen("tcp", *addr)
+	if err != nil && *restarted {
+		// Started by the previous copy after an update: it is still shutting
+		// down, so wait for it to free the port.
+		ln, err = listenWhenFree(*addr, 30*time.Second)
+	}
 	if err != nil {
 		if isAddrInUse(err) && isEGNnetRunning(url) {
 			log.Printf("eGNnet is already running at %s", url)
@@ -75,9 +82,33 @@ func main() {
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- httpSrv.Serve(ln) }()
 
+	// In-app updates: check GitHub Releases in the background (the officer
+	// decides whether to install), and restart into the new exe on request.
+	var restarting atomic.Bool
+	srv.updater.restart = func() {
+		// Stopping the server below also wakes the code waiting on it further
+		// down in main; this flag keeps main from exiting before the new copy
+		// has been started.
+		restarting.Store(true)
+		logger.write("info", "system", "", "", "shutdown", "eGNnet restarting to finish an update")
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		_ = httpSrv.Shutdown(ctx)
+		cancel()
+		db.Close()
+		if err := startUpdatedCopy(srv.updater.exePath, os.Args[1:]); err != nil {
+			fatalf("eGNnet was updated but could not restart itself. Please open eGNnet again.\n\n%v", err)
+		}
+		os.Exit(0)
+	}
+	go srv.updater.run(context.Background())
+
 	if *noOpen {
 		// Plain server mode: run until the server fails or is killed.
-		if err := <-serveErr; err != nil && err != http.ErrServerClosed {
+		err := <-serveErr
+		if restarting.Load() {
+			select {} // the restart goroutine exits the process
+		}
+		if err != nil && err != http.ErrServerClosed {
 			fatalf("eGNnet server stopped: %v", err)
 		}
 		return
@@ -86,13 +117,17 @@ func main() {
 	// Show the UI. This blocks until the officer closes eGNnet: the app window
 	// on Windows, or (browser mode) until the process is stopped.
 	runUI(uiOptions{
-		URL:      url,
-		DataDir:  dataDir,
-		Browser:  *browser,
-		DevTools: *devtools,
-		Stopped:  serveErr,
+		URL:       url,
+		DataDir:   dataDir,
+		Browser:   *browser,
+		DevTools:  *devtools,
+		Stopped:   serveErr,
+		Restarted: *restarted,
 	})
 
+	if restarting.Load() {
+		select {} // the restart goroutine exits the process
+	}
 	logger.write("info", "system", "", "", "shutdown", "eGNnet closed")
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -106,6 +141,44 @@ type uiOptions struct {
 	Browser  bool       // force the default web browser instead of the app window
 	DevTools bool       // allow the context menu + developer tools (troubleshooting)
 	Stopped  chan error // receives if the HTTP server stops unexpectedly
+	// Restarted: this copy was started by the previous one after an update.
+	// In browser mode the officer's open tab reconnects by itself, so no new
+	// tab is opened.
+	Restarted bool
+}
+
+// restartFlag marks a copy started by eGNnet itself after an update.
+const restartFlag = "update-restart"
+
+// startUpdatedCopy launches the (newly installed) exe with the same options.
+func startUpdatedCopy(exe string, args []string) error {
+	out := []string{}
+	for _, a := range args {
+		if strings.TrimLeft(a, "-") != restartFlag {
+			out = append(out, a)
+		}
+	}
+	out = append(out, "-"+restartFlag)
+	cmd := exec.Command(exe, out...)
+	cmd.Dir = filepath.Dir(exe)
+	if runtime.GOOS != "windows" {
+		// Keep the new copy's messages in the same terminal/log (a Windows GUI
+		// build has no console, so there is nothing to pass on there).
+		cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+	}
+	return cmd.Start()
+}
+
+// listenWhenFree retries net.Listen until the address is free or timeout passes.
+func listenWhenFree(addr string, timeout time.Duration) (net.Listener, error) {
+	deadline := time.Now().Add(timeout)
+	for {
+		ln, err := net.Listen("tcp", addr)
+		if err == nil || time.Now().After(deadline) {
+			return ln, err
+		}
+		time.Sleep(250 * time.Millisecond)
+	}
 }
 
 // isAddrInUse reports whether a listen error means the port is already taken.
