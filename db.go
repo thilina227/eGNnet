@@ -20,6 +20,12 @@ var schemaSQL string
 //go:embed internal/db/seed.sql
 var seedSQL string
 
+// Idempotent lookup changes made after v0.1 (new options, retired options).
+// Applied on every start so existing installs pick them up.
+//
+//go:embed internal/db/lookup_updates.sql
+var lookupUpdatesSQL string
+
 //go:embed internal/db/divisions.sql
 var divisionsSQL string
 
@@ -60,6 +66,14 @@ func (db *DB) migrate() error {
 	_, _ = db.Exec(`ALTER TABLE inventory_item ADD COLUMN item_kind TEXT NOT NULL DEFAULT 'consumable'`)
 	_, _ = db.Exec(`ALTER TABLE gn_division ADD COLUMN gn_no TEXT`)
 	_, _ = db.Exec(`ALTER TABLE app_config ADD COLUMN gn_no_seed INTEGER NOT NULL DEFAULT 0`)
+	_, _ = db.Exec(`ALTER TABLE app_config ADD COLUMN div_data_seed INTEGER NOT NULL DEFAULT 0`)
+	_, _ = db.Exec(`ALTER TABLE app_config ADD COLUMN update_check INTEGER NOT NULL DEFAULT 1`)
+	_, _ = db.Exec(`ALTER TABLE member ADD COLUMN employment_type TEXT`)
+	_, _ = db.Exec(`ALTER TABLE member ADD COLUMN pension_scheme TEXT`)
+	_, _ = db.Exec(`ALTER TABLE member ADD COLUMN pension_no TEXT`)
+	// welfare bank account numbers are not kept (only the scheme's own reference no.);
+	// drop the column added in an earlier dev build, erasing any stored account numbers
+	_, _ = db.Exec(`ALTER TABLE welfare_enrolment DROP COLUMN account_no`)
 	// ensure the single config row exists
 	if _, err := db.Exec(`INSERT OR IGNORE INTO app_config(id,setup_complete,default_language,created_at,updated_at)
 		VALUES(1,0,'en',datetime('now'),datetime('now'))`); err != nil {
@@ -78,15 +92,13 @@ func (db *DB) migrate() error {
 			return fmt.Errorf("seed: %w", err)
 		}
 	}
-	// seed the full administrative hierarchy (island-wide MOHA dataset) once
-	var g int
-	if err := db.QueryRow(`SELECT COUNT(*) FROM gn_division`).Scan(&g); err != nil {
-		return err
+	if _, err := db.Exec(lookupUpdatesSQL); err != nil {
+		return fmt.Errorf("lookup updates: %w", err)
 	}
-	if g == 0 {
-		if _, err := db.Exec(divisionsSQL); err != nil {
-			return fmt.Errorf("divisions: %w", err)
-		}
+	// the full administrative hierarchy (island-wide MOHA dataset), also for
+	// databases created before it existed; versioned, see divisions_migrate.go
+	if err := db.seedDivisions(); err != nil {
+		return err
 	}
 	return db.seedGNNumbers()
 }

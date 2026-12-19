@@ -17,8 +17,9 @@ var webFS embed.FS
 type Server struct {
 	db       *DB
 	log      *appLogger
-	dataDir  string // per-user writable app-data folder (photos, logs, db)
+	dataDir  string   // per-user writable app-data folder (photos, logs, db)
 	sessions sync.Map // token -> session
+	updater  *updater // in-app updates from GitHub Releases (updater.go)
 }
 
 type session struct {
@@ -30,7 +31,7 @@ type session struct {
 }
 
 func newServer(db *DB, lg *appLogger, dataDir string) *Server {
-	return &Server{db: db, log: lg, dataDir: dataDir}
+	return &Server{db: db, log: lg, dataDir: dataDir, updater: newUpdater(db, lg)}
 }
 
 func (s *Server) routes() http.Handler {
@@ -106,6 +107,19 @@ func (s *Server) routes() http.Handler {
 	mux.Handle("PUT /api/transfers/{id}", s.auth(s.handleTransferUpdate))
 	mux.Handle("DELETE /api/transfers/{id}", s.auth(s.handleTransferDelete))
 
+	// --- document reports (certificates / applications issued, with pictures) ---
+	mux.Handle("GET /api/documents", s.auth(s.handleDocList))
+	mux.Handle("POST /api/documents", s.auth(s.handleDocCreate))
+	mux.Handle("GET /api/documents/{id}", s.auth(s.handleDocGet))
+	mux.Handle("PUT /api/documents/{id}", s.auth(s.handleDocUpdate))
+	mux.Handle("DELETE /api/documents/{id}", s.auth(s.handleDocDelete))
+	mux.Handle("POST /api/documents/{id}/photos", s.auth(s.handleDocPhotoUpload))
+	mux.Handle("GET /api/document-photos/{pid}", s.auth(s.handleDocPhotoGet))
+	mux.Handle("DELETE /api/document-photos/{pid}", s.auth(s.handleDocPhotoDelete))
+	mux.Handle("GET /api/document-requesters", s.auth(s.handleDocRequesterSearch))
+	mux.Handle("GET /report/documents", s.auth(s.handleDocRegisterReport))
+	mux.Handle("GET /report/document/{id}", s.auth(s.handleDocReport))
+
 	// --- in-app issue / feedback reporting ---
 	mux.Handle("GET /api/issues", s.auth(s.handleIssueList))
 	mux.Handle("POST /api/issues", s.auth(s.handleIssueCreate))
@@ -114,6 +128,13 @@ func (s *Server) routes() http.Handler {
 	mux.Handle("GET /api/issues/{id}/email", s.auth(s.handleIssueEmail))
 	mux.Handle("PUT /api/issues/{id}", s.auth(s.handleIssueUpdate))
 	mux.Handle("DELETE /api/issues/{id}", s.auth(s.handleIssueDelete))
+
+	// --- in-app updates (updater.go) ---
+	mux.Handle("GET /api/update/status", s.auth(s.handleUpdateStatus))
+	mux.Handle("POST /api/update/check", s.auth(s.handleUpdateCheck))
+	mux.Handle("POST /api/update/install", s.auth(s.handleUpdateInstall))
+	mux.Handle("POST /api/update/restart", s.auth(s.handleUpdateRestart))
+	mux.Handle("PUT /api/update/config", s.auth(s.handleUpdateConfig))
 
 	// --- application log / retention (admin settings) ---
 	mux.Handle("GET /api/admin/logs", s.auth(s.handleLogList))

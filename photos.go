@@ -64,51 +64,12 @@ func (s *Server) handleMemberPhotoUpload(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	r.Body = http.MaxBytesReader(w, r.Body, maxPhotoBytes+1024)
-	file, _, err := r.FormFile("photo")
-	if err != nil {
-		writeJSON(w, 400, map[string]string{"error": "no file uploaded"})
-		return
-	}
-	defer file.Close()
-
-	// sniff content type from the first 512 bytes
-	head := make([]byte, 512)
-	n, _ := io.ReadFull(file, head)
-	head = head[:n]
-	ct := http.DetectContentType(head)
-	ext, ok := photoTypes[ct]
-	if !ok {
-		writeJSON(w, 400, map[string]string{"error": "unsupported image type (use JPEG, PNG or WebP)"})
-		return
-	}
-
-	if err := os.MkdirAll(s.photoDir(), 0o755); err != nil {
-		writeJSON(w, 500, map[string]string{"error": err.Error()})
-		return
-	}
-	// remove any previous file for this member (possibly a different extension)
-	s.removeMemberPhotoFile(id)
-
-	name := id + ext
-	full := filepath.Join(s.photoDir(), name)
-	out, err := os.Create(full)
-	if err != nil {
-		writeJSON(w, 500, map[string]string{"error": err.Error()})
-		return
-	}
-	written := int64(len(head))
-	if _, err := out.Write(head); err != nil {
-		out.Close()
-		writeJSON(w, 500, map[string]string{"error": err.Error()})
-		return
-	}
-	nn, err := io.Copy(out, file)
-	written += nn
-	out.Close()
-	if err != nil || written > maxPhotoBytes {
-		_ = os.Remove(full)
-		writeJSON(w, 400, map[string]string{"error": "image too large (max 5 MB)"})
+	name, status, msg := saveUploadedImage(w, r, "photo", s.photoDir(), id, func() {
+		// remove any previous file for this member (possibly a different extension)
+		s.removeMemberPhotoFile(id)
+	})
+	if status != 0 {
+		writeJSON(w, status, map[string]string{"error": msg})
 		return
 	}
 
@@ -138,6 +99,56 @@ func (s *Server) removeMemberPhotoFile(memberID string) {
 	if name, ok := s.memberPhotoPath(memberID); ok {
 		_ = os.Remove(filepath.Join(s.photoDir(), filepath.Base(name)))
 	}
+}
+
+// saveUploadedImage stores the image in multipart field `field` as
+// <dir>/<base><ext>, the extension chosen from the sniffed content type
+// (JPEG, PNG or WebP only, at most maxPhotoBytes). beforeWrite, if not nil,
+// runs once the upload is known to be a valid image type, just before the file
+// is written. On failure it returns an HTTP status and a message; status 0
+// means success.
+func saveUploadedImage(w http.ResponseWriter, r *http.Request, field, dir, base string, beforeWrite func()) (name string, status int, msg string) {
+	r.Body = http.MaxBytesReader(w, r.Body, maxPhotoBytes+1024)
+	file, _, err := r.FormFile(field)
+	if err != nil {
+		return "", 400, "no file uploaded"
+	}
+	defer file.Close()
+
+	// sniff content type from the first 512 bytes
+	head := make([]byte, 512)
+	n, _ := io.ReadFull(file, head)
+	head = head[:n]
+	ext, ok := photoTypes[http.DetectContentType(head)]
+	if !ok {
+		return "", 400, "unsupported image type (use JPEG, PNG or WebP)"
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", 500, err.Error()
+	}
+	if beforeWrite != nil {
+		beforeWrite()
+	}
+	name = base + ext
+	full := filepath.Join(dir, name)
+	out, err := os.Create(full)
+	if err != nil {
+		return "", 500, err.Error()
+	}
+	written := int64(len(head))
+	if _, err := out.Write(head); err != nil {
+		out.Close()
+		_ = os.Remove(full)
+		return "", 500, err.Error()
+	}
+	nn, err := io.Copy(out, file)
+	written += nn
+	out.Close()
+	if err != nil || written > maxPhotoBytes {
+		_ = os.Remove(full)
+		return "", 400, "image too large (max 5 MB)"
+	}
+	return name, 0, ""
 }
 
 func contentTypeForExt(ext string) string {

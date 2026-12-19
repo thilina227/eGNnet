@@ -10,6 +10,7 @@ var memberFields = []string{
 	"nic", "passport_no", "dob", "age", "gender", "civil_status", "ethnicity", "religion",
 	"mother_language", "nationality", "residant_status", "birthplace", "education_level",
 	"occupation", "occupation_detail", "job_status", "mobile", "email",
+	"employment_type", "pension_scheme", "pension_no",
 }
 
 // POST /api/households/{id}/members
@@ -128,7 +129,7 @@ func (s *Server) handleWelfareCreate(w http.ResponseWriter, r *http.Request) {
 		body.Status = "active"
 	}
 	_, err := s.db.Exec(`INSERT INTO welfare_enrolment(id,household_id,member_id,program_id,beneficiary_ref,amount,status,start_date,created_at,updated_at)
-		VALUES(?,?,?,?,?,?,?,?,?,?)`, id, hid, member, body.ProgramID, body.BeneficiaryRef, body.Amount, body.Status, now, now, now)
+		VALUES(?,?,?,?,?,?,?,?,?,?)`, id, hid, member, body.ProgramID, strings.TrimSpace(body.BeneficiaryRef), body.Amount, body.Status, now, now, now)
 	if err != nil {
 		writeJSON(w, 500, map[string]string{"error": err.Error()})
 		return

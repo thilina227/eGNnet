@@ -42,7 +42,10 @@ async function setLanguage(lang) {
 function options(category, selected, withBlank) {
   const list = state.lookups[category] || [];
   let html = withBlank ? `<option value="">${esc(t("none_selected"))}</option>` : "";
-  for (const o of list) html += `<option value="${esc(o.code)}" ${o.code === selected ? "selected" : ""}>${esc(o.name)}</option>`;
+  for (const o of list) {
+    if (o.retired && o.code !== selected) continue; // retired: only kept for records that already use it
+    html += `<option value="${esc(o.code)}" ${o.code === selected ? "selected" : ""}>${esc(o.name)}</option>`;
+  }
   return html;
 }
 function lookupName(category, code) {
@@ -140,13 +143,17 @@ function wireDivisionCascade(scope, p) {
   const prov = scope.querySelector(`#${p}_prov`), dist = scope.querySelector(`#${p}_dist`),
         ds = scope.querySelector(`#${p}_ds`), gn = scope.querySelector(`#${p}_gn`);
   const nameOf = o => o["name_" + state.lang] || o.name_en;
+  // provinces, districts and DS divisions are listed in the alphabetical order
+  // of the language shown (the server sorts by English name); GN divisions
+  // keep their GN-number order
+  const byName = rows => rows.slice().sort((a, b) => nameOf(a).localeCompare(nameOf(b), state.lang));
   const fill = (sel, rows, ph, labelFn) => { sel.innerHTML = `<option value="">${esc(ph)}</option>` +
     rows.map(r => `<option value="${esc(r.id)}">${esc(labelFn(r))}</option>`).join(""); };
-  api("GET", "/api/provinces").then(rows => fill(prov, rows, t("province"), nameOf));
+  api("GET", "/api/provinces").then(rows => fill(prov, byName(rows), t("province"), nameOf));
   prov.onchange = async () => { dist.innerHTML = ds.innerHTML = gn.innerHTML = "";
-    if (prov.value) fill(dist, await api("GET", "/api/districts?province=" + prov.value), t("district"), nameOf); };
+    if (prov.value) fill(dist, byName(await api("GET", "/api/districts?province=" + prov.value)), t("district"), nameOf); };
   dist.onchange = async () => { ds.innerHTML = gn.innerHTML = "";
-    if (dist.value) fill(ds, await api("GET", "/api/ds-divisions?district=" + dist.value), t("ds_division"), nameOf); };
+    if (dist.value) fill(ds, byName(await api("GET", "/api/ds-divisions?district=" + dist.value)), t("ds_division"), nameOf); };
   ds.onchange = async () => { gn.innerHTML = "";
     if (ds.value) fill(gn, await api("GET", "/api/gn-divisions?ds=" + ds.value), t("gn_division"), r => gnPrefix(r) + nameOf(r)); };
   return gn;
@@ -190,13 +197,32 @@ function renderSetup() {
       `<span class="chip">${esc(c.label)}<button data-i="${i}">×</button></span>`).join("");
     root.querySelectorAll("#s_chips .chip button").forEach(b => b.onclick = () => { chosen.splice(+b.dataset.i, 1); renderChips(); });
   };
+  const showSetupErr = msg => {
+    root.querySelector("#setupErr").innerHTML = `<div class="err">${esc(msg)}</div>`;
+    root.querySelector("#setupErr").scrollIntoView({ behavior: "smooth", block: "center" });
+  };
+  // adds the currently selected GN division to the list (deduped); true if one was selected
+  const addSelected = () => {
+    if (!gn.value) return false;
+    if (!chosen.some(c => c.id === gn.value)) {
+      chosen.push({ id: gn.value, label: gn.options[gn.selectedIndex].text });
+      renderChips();
+    }
+    return true;
+  };
+  // a cascade the user started but did not finish down to the GN division
+  const selectionPartial = () => !gn.value && ["#s_prov", "#s_dist", "#s_ds"].some(sel => val(sel));
   root.querySelector("#s_add").onclick = () => {
-    if (!gn.value) return;
-    if (chosen.some(c => c.id === gn.value)) return;
-    chosen.push({ id: gn.value, label: gn.options[gn.selectedIndex].text });
-    renderChips();
+    root.querySelector("#setupErr").innerHTML = "";
+    if (!addSelected()) showSetupErr(t("setup_select_gn_first"));
   };
   root.querySelector("#s_finish").onclick = async () => {
+    root.querySelector("#setupErr").innerHTML = "";
+    // A fully filled selection counts as a division even if "Add division"
+    // wasn't pressed; "Add division" is only needed for a second one.
+    if (selectionPartial()) return showSetupErr(t(chosen.length ? "setup_division_incomplete_extra" : "setup_division_incomplete"));
+    addSelected();
+    if (!chosen.length) return showSetupErr(t("setup_division_required"));
     const payload = {
       officer_name: val("#s_officer"), nic: val("#s_nic"), contact: val("#s_contact"), email: val("#s_email"),
       office_name: val("#s_office"), language: val("#s_lang"), division_ids: chosen.map(c => c.id),
@@ -207,7 +233,7 @@ function renderSetup() {
       await setLanguage(payload.language || "en");
       renderLogin();
     } catch (e) {
-      root.querySelector("#setupErr").innerHTML = `<div class="err">${esc(e.message)}</div>`;
+      showSetupErr(e.message);
     }
   };
 }
@@ -238,7 +264,7 @@ function renderLogin() {
 
 // ---------- app shell ----------
 function renderApp() {
-  const nav = [["dashboard", t("dashboard")], ["households", t("households")], ["inventory", t("inventory")], ["diary", t("diary")], ["transfers", t("transfers")], ["reports", t("reports")], ["settings", t("settings")]];
+  const nav = [["dashboard", t("dashboard")], ["households", t("households")], ["inventory", t("inventory")], ["diary", t("diary")], ["transfers", t("transfers")], ["documents", t("document_reports")], ["reports", t("reports")], ["settings", t("settings")]];
   root.innerHTML = `
   <header class="app-header"><div class="row">
     <div class="brand">${esc(t("app_short"))}<small>${esc(state.me.officer_name || t("app_title"))}</small></div>
@@ -258,6 +284,7 @@ function renderApp() {
       <button class="btn sec sm" id="logout">${esc(t("logout"))}</button>
     </div>
   </div></header>
+  <div id="updateBanner"></div>
   <main id="view"></main>`;
 
   root.querySelectorAll("[data-nav]").forEach(a => a.onclick = e => { e.preventDefault(); state.view = { name: a.dataset.nav }; renderCurrent(); });
@@ -270,6 +297,8 @@ function renderApp() {
     renderApp();
   };
   renderCurrent();
+  if (upd.status) renderUpdateBanner();
+  if (!upd.timer) pollUpdate();
 }
 
 function setActiveNav() {
@@ -284,6 +313,7 @@ function renderCurrent() {
   if (state.view.name === "inventory") return renderInventory();
   if (state.view.name === "diary") return renderDiary();
   if (state.view.name === "transfers") return renderTransfers();
+  if (state.view.name === "documents") return renderDocuments();
   if (state.view.name === "reports") return renderReports();
   if (state.view.name === "settings") return renderSettings();
 }
@@ -298,7 +328,7 @@ async function renderDashboard() {
       <div class="ws-banner-main">
         <span class="ws-banner-label">${esc(t("current_division"))}</span>
         <span class="ws-banner-name">${esc(divLabel(d))}</span>
-        ${d && d.ds_name ? `<small>${esc(d.ds_name)}</small>` : ""}
+        ${dsLabel(d) ? `<small>${esc(dsLabel(d))}</small>` : ""}
       </div>
       ${state.myDivisions.length > 1 ? `<button class="btn sec sm" id="db_switch">${esc(t("switch_division"))}</button>` : ""}
     </div>
@@ -675,7 +705,7 @@ function renderMembers(householdId, members) {
   card.innerHTML = `
     <div class="section-sub"><h3>${esc(t("members_in_household"))}</h3><button class="btn sec sm" id="addMember">+ ${esc(t("add_member"))}</button></div>
     <table><thead><tr><th></th><th>${esc(t("full_name"))}</th><th>${esc(t("relationship"))}</th><th>${esc(t("nic"))}</th>
-      <th>${esc(t("gender"))}</th><th>${esc(t("education_level"))}</th><th></th></tr></thead>
+      <th>${esc(t("gender"))}</th><th>${esc(t("education_level"))}</th><th>${esc(t("employment_type"))}</th><th></th></tr></thead>
     <tbody>${members.length ? members.map(m => `<tr>
         <td>${m.photo_path ? `<img class="avatar" src="/api/members/${esc(m.id)}/photo?v=${esc(m.updated_at)}" alt="">` : `<span class="avatar avatar-ph">${esc((m.full_name_en || m.full_name_si || "?").trim().charAt(0).toUpperCase())}</span>`}</td>
         <td>${esc(m.full_name_en || m.full_name_si) || "—"}</td>
@@ -683,9 +713,10 @@ function renderMembers(householdId, members) {
         <td>${esc(m.nic) || "—"}</td>
         <td>${esc(lookupName("gender", m.gender)) || "—"}</td>
         <td>${esc(lookupName("education_level", m.education_level)) || "—"}</td>
+        <td>${esc(lookupName("employment_type", m.employment_type)) || "—"}${m.employment_type === "pensioner" && m.pension_no ? `<div class="muted">${esc(t("pension_no"))}: ${esc(m.pension_no)}</div>` : ""}</td>
         <td style="text-align:right"><button class="btn sec sm" data-edit="${esc(m.id)}">${esc(t("edit"))}</button>
           <button class="btn danger sm" data-del="${esc(m.id)}">${esc(t("delete"))}</button></td></tr>`).join("")
-      : `<tr><td colspan="7" class="empty">—</td></tr>`}</tbody></table>`;
+      : `<tr><td colspan="8" class="empty">—</td></tr>`}</tbody></table>`;
   card.querySelector("#addMember").onclick = () => memberModal(householdId, null);
   card.querySelectorAll("[data-edit]").forEach(b => b.onclick = () => memberModal(householdId, members.find(m => m.id === b.dataset.edit)));
   card.querySelectorAll("[data-del]").forEach(b => b.onclick = async () => {
@@ -722,7 +753,13 @@ function memberModal(householdId, m) {
       <div class="field"><label>${esc(t("religion"))}</label><select id="m_rel2">${options("religion", m.religion, true)}</select></div>
       <div class="field"><label>${esc(t("ethnicity"))}</label><select id="m_eth">${options("ethnicity", m.ethnicity, true)}</select></div>
       <div class="field"><label>${esc(t("education_level"))}</label><select id="m_edu">${options("education_level", m.education_level, true)}</select></div>
+      <div class="field"><label>${esc(t("employment_type"))}</label><select id="m_emp">${options("employment_type", m.employment_type, true)}</select></div>
       <div class="field"><label>${esc(t("occupation"))}</label><input id="m_occ" value="${esc(m.occupation)}"></div>
+    </div>
+    <div class="grid g2" id="m_pension">
+      <div class="field"><label>${esc(t("pension_scheme"))}</label><select id="m_pscheme">${options("pension_scheme", m.pension_scheme, true)}</select></div>
+      <div class="field"><label>${esc(t("pension_no"))}</label><input id="m_pno" value="${esc(m.pension_no)}"></div>
+      <div class="muted" style="grid-column:1/-1;margin:-.4rem 0 .6rem">${esc(t("pension_no_hint"))}</div>
     </div>
     <label>${esc(t("flags"))}</label>
     <div class="flag-row">${flags.map(f => `<label><input type="checkbox" value="${esc(f.code)}" ${checked.has(f.code) ? "checked" : ""}> ${esc(f.name)}</label>`).join("")}</div>
@@ -731,6 +768,10 @@ function memberModal(householdId, m) {
   document.body.appendChild(bg);
   bg.querySelector("#m_cancel").onclick = () => bg.remove();
   bg.onclick = e => { if (e.target === bg) bg.remove(); };
+  // pension scheme + number only apply to pensioners
+  const empSel = bg.querySelector("#m_emp");
+  const syncPension = () => { bg.querySelector("#m_pension").style.display = empSel.value === "pensioner" ? "" : "none"; };
+  empSel.onchange = syncPension; syncPension();
 
   // photo handling
   let photoFile = null, photoRemoved = false;
@@ -757,6 +798,9 @@ function memberModal(householdId, m) {
       full_name_en: q("#m_en"), full_name_si: q("#m_si"), relationship_to_head: q("#m_rel"),
       nic: q("#m_nic"), dob: q("#m_dob"), gender: q("#m_gender"), religion: q("#m_rel2"),
       ethnicity: q("#m_eth"), education_level: q("#m_edu"), occupation: q("#m_occ"),
+      employment_type: q("#m_emp"),
+      pension_scheme: q("#m_emp") === "pensioner" ? q("#m_pscheme") : "",
+      pension_no: q("#m_emp") === "pensioner" ? q("#m_pno") : "",
       flags: Array.from(bg.querySelectorAll(".flag-row input:checked")).map(c => c.value),
     };
     try {
@@ -782,17 +826,18 @@ async function renderWelfare(householdId, welfare) {
   const progName = p => p["name_" + state.lang] || p.name_en;
   card.innerHTML = `
     <div class="section-sub"><h3>${esc(t("welfare"))}</h3></div>
-    <table><thead><tr><th>${esc(t("program"))}</th><th>${esc(t("reference"))}</th><th>${esc(t("amount"))}</th><th></th></tr></thead>
+    <table><thead><tr><th>${esc(t("program"))}</th><th>${esc(t("welfare_ref"))}</th><th>${esc(t("amount"))}</th><th></th></tr></thead>
     <tbody>${welfare.length ? welfare.map(w => `<tr>
         <td>${esc(w.program_name)}</td><td>${esc(w.beneficiary_ref) || "—"}</td><td>${w.amount != null ? esc(w.amount) : "—"}</td>
         <td style="text-align:right"><button class="btn danger sm" data-delw="${esc(w.id)}">${esc(t("delete"))}</button></td></tr>`).join("")
       : `<tr><td colspan="4" class="empty">—</td></tr>`}</tbody></table>
     <div class="toolbar" style="margin-top:.8rem">
       <div class="field"><label>${esc(t("program"))}</label><select id="w_prog">${programs.map(p => `<option value="${esc(p.id)}">${esc(progName(p))}</option>`).join("")}</select></div>
-      <div class="field"><label>${esc(t("reference"))}</label><input id="w_ref"></div>
+      <div class="field"><label>${esc(t("welfare_ref"))}</label><input id="w_ref" title="${esc(t("welfare_ref_hint"))}"></div>
       <div class="field"><label>${esc(t("amount"))}</label><input id="w_amt" type="number" step="0.01"></div>
       <button class="btn sec" id="w_add">+ ${esc(t("add_welfare"))}</button>
-    </div>`;
+    </div>
+    <div class="muted">${esc(t("welfare_ref_hint"))}</div>`;
   card.querySelectorAll("[data-delw]").forEach(b => b.onclick = async () => { await api("DELETE", "/api/welfare/" + b.dataset.delw); reloadHousehold(householdId); });
   card.querySelector("#w_add").onclick = async () => {
     const prog = card.querySelector("#w_prog").value; if (!prog) return;
@@ -1104,6 +1149,7 @@ async function renderSettings() {
       <div class="stat"><div class="n">${(cfg.archives || []).length}</div><div class="l">${esc(t("archived_files"))}</div></div>
     </div>
     <div class="card" id="myDivisionsCard"></div>
+    <div class="card" id="updateCard"></div>
     <div class="card" id="issuesCard"></div>
     <div class="card">
       <h2>${esc(t("log_retention"))}</h2>
@@ -1149,7 +1195,160 @@ async function renderSettings() {
   view.querySelector("#f_q").oninput = e => { logFilter.q = e.target.value; clearTimeout(deb); deb = setTimeout(reload, 250); };
   loadLogTable(view);
   renderMyDivisionsCard(view);
+  renderUpdateCard(view);
+  pollUpdate();
   renderIssuesCard(view);
+}
+
+// ---------- app updates (GitHub Releases; the officer approves every install) ----------
+// The server checks for a newer release in the background; the page polls the
+// local status and shows a banner. Nothing is downloaded until the officer
+// clicks "Update now", and eGNnet only restarts when they click "Restart now".
+const upd = { status: null, timer: null, dismissed: sessionStorage.getItem("updDismissed") || "" };
+
+function updKey(st) { return st ? st.state + ":" + ((st.latest || st.installed || {}).name || "") : ""; }
+function updName(st) { const r = (st && (st.installed || st.latest)) || {}; return r.tag === "dev" ? (r.name || "dev") : (r.tag || r.name || ""); }
+
+function scheduleUpdatePoll(ms) {
+  clearTimeout(upd.timer);
+  upd.timer = setTimeout(pollUpdate, ms);
+}
+
+async function pollUpdate() {
+  try { upd.status = await api("GET", "/api/update/status"); } catch (e) { return scheduleUpdatePoll(5 * 60 * 1000); }
+  renderUpdateBanner();
+  if (state.view.name === "settings") renderUpdateCard(document.getElementById("view"));
+  scheduleUpdatePoll(["downloading", "checking"].includes(upd.status.state) ? 1000 : 5 * 60 * 1000);
+}
+
+function updProgress(st) {
+  const p = st.progress || {};
+  return p.total > 0 ? Math.min(100, Math.round(100 * p.done / p.total)) + "%" : fmtBytes(p.done);
+}
+
+function renderUpdateBanner() {
+  const el = document.getElementById("updateBanner");
+  const st = upd.status;
+  if (!el) return;
+  const show = st && ["available", "downloading", "ready"].includes(st.state) || (st && st.state === "error" && st.latest);
+  if (!show || (upd.dismissed === updKey(st) && st.state !== "downloading")) { el.innerHTML = ""; return; }
+  const name = esc(updName(st));
+  let msg = "", btns = "";
+  if (st.state === "available") {
+    msg = t("update_available_msg").replace("{v}", name);
+    btns = `<button class="btn sm" data-upd="install">${esc(t("update_now"))}</button>
+      <button class="btn sec sm" data-upd="notes">${esc(t("update_whats_new"))}</button>
+      <button class="btn sec sm" data-upd="later">${esc(t("update_later"))}</button>`;
+  } else if (st.state === "downloading") {
+    msg = t("update_downloading_msg").replace("{v}", name) + " " + esc(updProgress(st));
+  } else if (st.state === "ready") {
+    msg = t("update_ready_msg").replace("{v}", name);
+    btns = `<button class="btn sm" data-upd="restart">${esc(t("update_restart_now"))}</button>
+      <button class="btn sec sm" data-upd="later">${esc(t("update_later"))}</button>`;
+  } else {
+    msg = esc(t("update_failed_msg")) + " " + esc(st.error);
+    btns = (st.error_code === "not_writable"
+      ? `<a class="btn sm" href="${esc((st.latest && st.latest.url) || st.releases_url)}" target="_blank" rel="noopener">${esc(t("update_download_page"))}</a>`
+      : `<button class="btn sm" data-upd="install">${esc(t("update_try_again"))}</button>`) +
+      `<button class="btn sec sm" data-upd="later">${esc(t("update_later"))}</button>`;
+  }
+  el.innerHTML = `<div class="update-banner update-${esc(st.state)}"><span class="update-icon">⟳</span>
+    <span class="update-msg">${msg}</span><span class="update-btns">${btns}</span></div>`;
+  wireUpdateButtons(el);
+}
+
+function wireUpdateButtons(scope) {
+  scope.querySelectorAll("[data-upd]").forEach(b => b.onclick = () => updateAction(b.dataset.upd));
+}
+
+async function updateAction(what) {
+  const st = upd.status || {};
+  try {
+    if (what === "check") { upd.status = await api("POST", "/api/update/check"); toast(t(upd.status.state === "up_to_date" ? "update_up_to_date" : "update_checked")); }
+    else if (what === "install") { upd.status = await api("POST", "/api/update/install"); }
+    else if (what === "restart") { return restartForUpdate(); }
+    else if (what === "notes") { return showUpdateNotes(st); }
+    else if (what === "later") { upd.dismissed = updKey(st); sessionStorage.setItem("updDismissed", upd.dismissed); }
+  } catch (e) { toast(e.message); }
+  pollUpdate();
+}
+
+function showUpdateNotes(st) {
+  const r = st.latest || st.installed || {};
+  const bg = document.createElement("div"); bg.className = "modal-bg";
+  bg.innerHTML = `<div class="modal"><h2>${esc(t("update_whats_new"))}: ${esc(updName(st))}</h2>
+    <div class="update-notes">${esc(r.notes || "")}</div>
+    <div class="toolbar" style="margin-top:1rem;justify-content:flex-end">
+      ${r.url ? `<a class="btn sec" href="${esc(r.url)}" target="_blank" rel="noopener">${esc(t("update_release_page"))}</a>` : ""}
+      ${st.state === "available" ? `<button class="btn" data-upd="install">${esc(t("update_now"))}</button>` : ""}
+      <button class="btn sec" data-close>${esc(t("close"))}</button></div></div>`;
+  document.body.appendChild(bg);
+  bg.onclick = e => { if (e.target === bg || e.target.hasAttribute("data-close")) bg.remove(); };
+  bg.querySelectorAll("[data-upd]").forEach(b => b.onclick = () => { bg.remove(); updateAction(b.dataset.upd); });
+}
+
+// Restart: the server stops, starts the new exe and exits. In the app window
+// the window is replaced; in a browser tab we wait for the new copy and reload.
+async function restartForUpdate() {
+  const before = await api("GET", "/api/version").catch(() => ({}));
+  try { await api("POST", "/api/update/restart"); } catch (e) { return toast(e.message); }
+  clearTimeout(upd.timer);
+  const bg = document.createElement("div"); bg.className = "modal-bg";
+  bg.innerHTML = `<div class="modal"><h2>${esc(t("update_restarting"))}</h2><p class="muted">${esc(t("update_restarting_help"))}</p></div>`;
+  document.body.appendChild(bg);
+  const started = Date.now();
+  const wait = async () => {
+    try {
+      const v = await fetch("/api/version", { cache: "no-store" }).then(r => r.json());
+      if (v.version !== before.version || v.commit !== before.commit) return location.reload();
+    } catch (e) {}
+    if (Date.now() - started > 90000) {
+      bg.querySelector(".modal").innerHTML = `<h2>${esc(t("update_restarting"))}</h2><p>${esc(t("update_restart_slow"))}</p>`;
+      return;
+    }
+    setTimeout(wait, 1000);
+  };
+  setTimeout(wait, 1500);
+}
+
+// Settings → App updates card
+function renderUpdateCard(view) {
+  const el = view && view.querySelector("#updateCard");
+  const st = upd.status;
+  if (!el || !st) return;
+  const chan = st.channel === "prod" ? t("update_channel_prod") : st.channel === "dev" ? t("update_channel_dev") : "—";
+  const stateText = {
+    idle: t("update_state_idle"), checking: t("update_state_checking"), up_to_date: t("update_up_to_date"),
+    available: t("update_available_msg").replace("{v}", esc(updName(st))),
+    downloading: t("update_downloading_msg").replace("{v}", esc(updName(st))) + " " + esc(updProgress(st)),
+    ready: t("update_ready_msg").replace("{v}", esc(updName(st))),
+    error: esc(t("update_failed_msg")) + " " + esc(st.error),
+    unsupported: esc(t("update_unsupported")),
+  }[st.state] || esc(st.state);
+  const busy = ["checking", "downloading"].includes(st.state);
+  el.innerHTML = `
+    <h2>${esc(t("app_updates"))}</h2>
+    <p class="muted">${esc(t("app_updates_help"))}</p>
+    <table class="kv"><tbody>
+      <tr><th>${esc(t("update_current_version"))}</th><td>${esc(st.current_version)} <small class="muted">(${esc(st.commit)})</small></td></tr>
+      <tr><th>${esc(t("update_channel"))}</th><td>${esc(chan)}</td></tr>
+      <tr><th>${esc(t("update_last_checked"))}</th><td>${esc(st.last_checked ? new Date(st.last_checked).toLocaleString() : t("update_never"))}</td></tr>
+      <tr><th>${esc(t("status"))}</th><td>${stateText}</td></tr>
+    </tbody></table>
+    <div class="toolbar" style="margin-top:.8rem">
+      ${st.state !== "unsupported" ? `<button class="btn sec" data-upd="check" ${busy || st.state === "ready" ? "disabled" : ""}>${esc(t("update_check_now"))}</button>` : ""}
+      ${st.state === "available" || (st.state === "error" && st.latest && st.error_code !== "not_writable") ? `<button class="btn" data-upd="install">${esc(t("update_now"))}</button>` : ""}
+      ${st.latest || st.installed ? `<button class="btn sec" data-upd="notes">${esc(t("update_whats_new"))}</button>` : ""}
+      ${st.state === "ready" ? `<button class="btn" data-upd="restart">${esc(t("update_restart_now"))}</button>` : ""}
+      <a class="btn sec" href="${esc(st.releases_url)}" target="_blank" rel="noopener">${esc(t("update_release_page"))}</a>
+    </div>
+    ${st.state !== "unsupported" ? `<label class="check-row"><input type="checkbox" id="upd_auto" ${st.auto_check ? "checked" : ""}> ${esc(t("update_auto_check"))}</label>` : ""}`;
+  wireUpdateButtons(el);
+  const auto = el.querySelector("#upd_auto");
+  if (auto) auto.onchange = async () => {
+    try { upd.status = await api("PUT", "/api/update/config", { auto_check: auto.checked }); toast(t("saved")); }
+    catch (e) { toast(e.message); auto.checked = !auto.checked; }
+  };
 }
 
 // ---------- settings: my GN divisions (add / remove after setup) ----------
@@ -1800,6 +1999,235 @@ function transferModal(x) {
   };
 }
 
+// ---------- document reports ----------
+// The register of certificates / applications the officer issues or certifies
+// (character certificates, residence certificates, NIC applications...), with
+// pictures of the document, the requester and their ID card.
+const docFilter = { type: "", status: "", from: "", to: "", q: "" };
+const DOC_STATUSES = ["pending", "issued", "forwarded", "rejected"];
+const DOC_PHOTO_KINDS = ["document", "requester", "id_card", "other"];
+const docStatusBadge = { pending: "warn", issued: "resolved", forwarded: "acknowledged", rejected: "error" };
+
+function docTypeLabel(d) {
+  const name = lookupName("document_type", d.doc_type);
+  if (d.doc_type === "other" && d.doc_type_other) return d.doc_type_other;
+  return d.doc_type_other ? name + " — " + d.doc_type_other : name;
+}
+function docQuery() {
+  const qs = new URLSearchParams();
+  for (const k of ["type", "status", "from", "to", "q"]) if (docFilter[k]) qs.set(k, docFilter[k]);
+  return qs;
+}
+
+async function renderDocuments() {
+  const view = document.getElementById("view");
+  view.innerHTML = `
+    <div class="card">
+      <div class="section-sub"><h2>${esc(t("document_reports"))}</h2>
+        <div><a class="btn sec sm" id="doc_print" target="_blank" rel="noopener">${esc(t("print_register"))}</a>
+        <button class="btn sm" id="doc_add">+ ${esc(t("add_document_report"))}</button></div></div>
+      <p class="muted" style="margin-top:-.4rem">${esc(t("document_reports_help"))}</p>
+      <div class="toolbar">
+        <div class="field"><label>${esc(t("document_type"))}</label><select id="doc_type">
+          <option value="">${esc(t("all"))}</option>${(state.lookups.document_type || []).map(o => `<option value="${esc(o.code)}" ${docFilter.type === o.code ? "selected" : ""}>${esc(o.name)}</option>`).join("")}</select></div>
+        <div class="field"><label>${esc(t("status"))}</label><select id="doc_status">
+          <option value="">${esc(t("all"))}</option>${DOC_STATUSES.map(st => `<option value="${st}" ${docFilter.status === st ? "selected" : ""}>${esc(t("doc_status_" + st))}</option>`).join("")}</select></div>
+        <div class="field"><label>${esc(t("from_date"))}</label><input id="doc_from" type="date" value="${esc(docFilter.from)}"></div>
+        <div class="field"><label>${esc(t("to_date"))}</label><input id="doc_to" type="date" value="${esc(docFilter.to)}"></div>
+        <div class="field grow"><label>${esc(t("search"))}</label><input id="doc_q" value="${esc(docFilter.q)}" placeholder="${esc(t("full_name"))}, ${esc(t("nic"))}, ${esc(t("reference_no"))}"></div>
+      </div>
+      <div id="docList"></div>
+    </div>`;
+  const reload = () => loadDocuments(view);
+  view.querySelector("#doc_type").onchange = e => { docFilter.type = e.target.value; reload(); };
+  view.querySelector("#doc_status").onchange = e => { docFilter.status = e.target.value; reload(); };
+  view.querySelector("#doc_from").onchange = e => { docFilter.from = e.target.value; reload(); };
+  view.querySelector("#doc_to").onchange = e => { docFilter.to = e.target.value; reload(); };
+  let deb;
+  view.querySelector("#doc_q").oninput = e => { docFilter.q = e.target.value; clearTimeout(deb); deb = setTimeout(reload, 250); };
+  view.querySelector("#doc_add").onclick = () => documentModal(null);
+  reload();
+}
+
+async function loadDocuments(view) {
+  const el = view.querySelector("#docList");
+  if (!el) return;
+  const qs = docQuery();
+  const pr = view.querySelector("#doc_print");
+  if (pr) { const q2 = new URLSearchParams(qs); q2.set("lang", state.lang); pr.href = "/report/documents?" + q2.toString(); }
+  const rows = await api("GET", "/api/documents?" + qs.toString()).catch(() => []);
+  el.innerHTML = `<table><thead><tr>
+      <th>${esc(t("request_date"))}</th><th>${esc(t("document_type"))}</th><th>${esc(t("reference_no"))}</th>
+      <th>${esc(t("requester"))}</th><th>${esc(t("status"))}</th><th>${esc(t("doc_photos"))}</th><th></th></tr></thead>
+    <tbody>${rows.length ? rows.map(d => `<tr>
+        <td>${esc(d.request_date) || "—"}${d.issue_date ? `<div class="muted">${esc(t("issue_date"))}: ${esc(d.issue_date)}</div>` : ""}</td>
+        <td><strong>${esc(docTypeLabel(d))}</strong>${d.purpose ? `<div class="muted">${esc(d.purpose)}</div>` : ""}</td>
+        <td>${esc(d.reference_no) || "—"}</td>
+        <td>${esc(d.requester_name) || "—"}${d.requester_nic ? `<div class="muted">${esc(t("nic"))}: ${esc(d.requester_nic)}</div>` : ""}</td>
+        <td><span class="badge badge-${docStatusBadge[d.status] || "info"}">${esc(t("doc_status_" + d.status))}</span></td>
+        <td>${d.photo_count ? `📷 ${esc(d.photo_count)}` : "—"}</td>
+        <td style="text-align:right;white-space:nowrap">
+          <a class="btn sec sm" href="/report/document/${esc(d.id)}?lang=${esc(state.lang)}" target="_blank" rel="noopener">${esc(t("print_report"))}</a>
+          <button class="btn sec sm" data-edit="${esc(d.id)}">${esc(t("edit"))}</button>
+          <button class="btn danger sm" data-del="${esc(d.id)}">${esc(t("delete"))}</button></td></tr>`).join("")
+      : `<tr><td colspan="7" class="empty">${esc(t("no_documents"))}</td></tr>`}</tbody></table>`;
+  el.querySelectorAll("[data-edit]").forEach(b => b.onclick = async () => {
+    try { documentModal(await api("GET", "/api/documents/" + b.dataset.edit)); } catch (e) { toast(e.message); }
+  });
+  el.querySelectorAll("[data-del]").forEach(b => b.onclick = async () => {
+    if (!confirm(t("confirm_delete"))) return;
+    await api("DELETE", "/api/documents/" + b.dataset.del); loadDocuments(view);
+  });
+}
+
+// documentModal adds or edits a record. Pictures picked here (and pictures
+// removed) are only applied on Save, so Cancel leaves the record untouched.
+function documentModal(d) {
+  d = d || {};
+  const isNew = !d.id;
+  let recId = d.id || "";
+  const today = new Date().toISOString().slice(0, 10);
+  let linkedMember = d.requester_member_id ? { id: d.requester_member_id, name: d.requester_name, nic: d.requester_nic } : null;
+  const existing = (d.photos || []).slice();
+  const removed = new Set();
+  const pending = []; // {file, kind, url}
+  const bg = document.createElement("div");
+  bg.className = "modal-bg";
+  bg.innerHTML = `<div class="modal wide">
+    <h2>${esc(isNew ? t("add_document_report") : t("edit"))}</h2>
+    <h3 class="doc-sec">${esc(t("document_details"))}</h3>
+    <div class="grid g2">
+      <div class="field"><label>${esc(t("document_type"))} *</label><select id="dm_type">${options("document_type", d.doc_type, true)}</select></div>
+      <div class="field" id="dm_other_wrap"><label>${esc(t("doc_type_other"))}</label><input id="dm_other" value="${esc(d.doc_type_other)}"></div>
+      <div class="field"><label>${esc(t("reference_no"))}</label><input id="dm_ref" value="${esc(d.reference_no)}"></div>
+      <div class="field"><label>${esc(t("status"))}</label><select id="dm_status">${DOC_STATUSES.map(st => `<option value="${st}" ${(d.status || "pending") === st ? "selected" : ""}>${esc(t("doc_status_" + st))}</option>`).join("")}</select></div>
+      <div class="field"><label>${esc(t("request_date"))}</label><input id="dm_req" type="date" value="${esc(d.request_date || today)}"></div>
+      <div class="field"><label>${esc(t("issue_date"))}</label><input id="dm_iss" type="date" value="${esc(d.issue_date)}"></div>
+      <div class="field" style="grid-column:1/-1"><label>${esc(t("purpose"))}</label><input id="dm_purpose" value="${esc(d.purpose)}"></div>
+    </div>
+    <h3 class="doc-sec">${esc(t("requester"))}</h3>
+    <div class="field doc-req-search"><label>${esc(t("requester_search"))}</label><input id="dm_find" autocomplete="off"><div class="doc-req-results" id="dm_results"></div></div>
+    <div id="dm_linked"></div>
+    <p class="muted" style="margin:.2rem 0 .6rem">${esc(t("requester_manual_hint"))}</p>
+    <div class="grid g2">
+      <div class="field"><label>${esc(t("full_name"))}</label><input id="dm_name" value="${esc(d.requester_name)}"></div>
+      <div class="field"><label>${esc(t("nic"))}</label><input id="dm_nic" value="${esc(d.requester_nic)}"></div>
+      <div class="field"><label>${esc(t("address"))}</label><input id="dm_addr" value="${esc(d.requester_address)}"></div>
+      <div class="field"><label>${esc(t("phone_mobile"))}</label><input id="dm_phone" value="${esc(d.requester_phone)}"></div>
+      <div class="field" style="grid-column:1/-1"><label>${esc(t("note"))}</label><textarea id="dm_note" rows="2">${esc(d.note)}</textarea></div>
+    </div>
+    <h3 class="doc-sec">${esc(t("doc_photos"))}</h3>
+    <div class="doc-photo-add">
+      <div class="field"><label>${esc(t("picture_type"))}</label><select id="dm_kind">${DOC_PHOTO_KINDS.map(k => `<option value="${k}">${esc(t("photo_kind_" + k))}</option>`).join("")}</select></div>
+      <label class="btn sec sm">+ ${esc(t("add_pictures"))}<input type="file" id="dm_files" accept="image/jpeg,image/png,image/webp" multiple hidden></label>
+      <span class="muted">${esc(t("doc_photo_hint"))}</span>
+    </div>
+    <div class="doc-photos" id="dm_photos"></div>
+    <div class="row-actions"><button class="btn sec" id="dm_cancel">${esc(t("cancel"))}</button><button class="btn" id="dm_save">${esc(t("save"))}</button></div></div>`;
+  document.body.appendChild(bg);
+  const $ = s => bg.querySelector(s);
+  const close = () => { pending.forEach(p => URL.revokeObjectURL(p.url)); bg.remove(); };
+  $("#dm_cancel").onclick = close;
+  bg.onclick = e => { if (e.target === bg) close(); };
+
+  const syncOther = () => { $("#dm_other_wrap").style.visibility = $("#dm_type").value ? "" : "hidden"; };
+  $("#dm_type").onchange = syncOther; syncOther();
+
+  // requester: link a member of the division, or type details by hand
+  const drawLinked = () => {
+    $("#dm_linked").innerHTML = linkedMember ? `<div class="doc-linked">✓ ${esc(t("requester_linked"))}: <strong>${esc(linkedMember.name || "")}</strong>
+      ${linkedMember.nic ? `· ${esc(linkedMember.nic)}` : ""} <button type="button" class="btn sec sm" id="dm_unlink">${esc(t("unlink"))}</button></div>` : "";
+    const u = $("#dm_unlink");
+    if (u) u.onclick = () => { linkedMember = null; drawLinked(); };
+  };
+  drawLinked();
+  let deb;
+  $("#dm_find").oninput = e => {
+    clearTimeout(deb);
+    const q = e.target.value.trim();
+    deb = setTimeout(async () => {
+      const box = $("#dm_results");
+      if (q.length < 2) { box.innerHTML = ""; return; }
+      const rows = await api("GET", "/api/document-requesters?q=" + encodeURIComponent(q)).catch(() => []);
+      box.innerHTML = rows.length ? rows.map(m => `<button type="button" data-id="${esc(m.id)}">
+          <strong>${esc(m.full_name_en || m.full_name_si || "—")}</strong>
+          <span class="muted">${m.nic ? esc(m.nic) + " · " : ""}${esc(t("household_number"))} ${esc(m.household_number || "—")}</span></button>`).join("")
+        : `<div class="muted" style="padding:.4rem .6rem">—</div>`;
+      box.querySelectorAll("[data-id]").forEach(b => b.onclick = () => {
+        const m = rows.find(x => x.id === b.dataset.id);
+        const name = m.full_name_en || m.full_name_si || "";
+        linkedMember = { id: m.id, name, nic: m.nic };
+        $("#dm_name").value = name;
+        $("#dm_nic").value = m.nic || "";
+        if (m.address) $("#dm_addr").value = m.address;
+        if (m.phone) $("#dm_phone").value = m.phone;
+        box.innerHTML = ""; $("#dm_find").value = "";
+        drawLinked();
+      });
+    }, 250);
+  };
+
+  // pictures
+  const drawPhotos = () => {
+    const kept = existing.filter(p => !removed.has(p.id));
+    // a new (not yet saved) picture can still change what it shows
+    const tile = (src, kind, attr, extra, pendingIdx) => `<figure class="doc-photo${pendingIdx !== undefined ? " pending" : ""}"><a href="${src}" target="_blank" rel="noopener"><img src="${src}" alt=""></a>
+      <figcaption>${pendingIdx !== undefined
+        ? `<select data-kind="${pendingIdx}" title="${esc(t("photo_pending"))}">${DOC_PHOTO_KINDS.map(k => `<option value="${k}" ${k === kind ? "selected" : ""}>${esc(t("photo_kind_" + k))}</option>`).join("")}</select>`
+        : `<span>${esc(t("photo_kind_" + kind))}${extra || ""}</span>`}<button type="button" class="btn danger sm" ${attr}>✕</button></figcaption></figure>`;
+    $("#dm_photos").innerHTML = kept.map(p => tile("/api/document-photos/" + encodeURIComponent(p.id), p.kind, `data-rm="${esc(p.id)}"`)).join("")
+      + pending.map((p, i) => tile(p.url, p.kind, `data-rmp="${i}"`, "", i)).join("")
+      || `<p class="muted">${esc(t("no_photo"))}</p>`;
+    $("#dm_photos").querySelectorAll("[data-kind]").forEach(sel => sel.onchange = () => { pending[Number(sel.dataset.kind)].kind = sel.value; });
+    $("#dm_photos").querySelectorAll("[data-rm]").forEach(b => b.onclick = () => { removed.add(b.dataset.rm); drawPhotos(); });
+    $("#dm_photos").querySelectorAll("[data-rmp]").forEach(b => b.onclick = () => {
+      const [p] = pending.splice(Number(b.dataset.rmp), 1); URL.revokeObjectURL(p.url); drawPhotos();
+    });
+  };
+  drawPhotos();
+  $("#dm_files").onchange = e => {
+    for (const f of e.target.files) {
+      if (f.size > 5 * 1024 * 1024) { toast(t("photo_too_large") + ": " + f.name); continue; }
+      pending.push({ file: f, kind: $("#dm_kind").value, url: URL.createObjectURL(f) });
+    }
+    e.target.value = "";
+    drawPhotos();
+  };
+
+  $("#dm_save").onclick = async () => {
+    const q = s => $(s).value.trim();
+    const payload = {
+      doc_type: q("#dm_type"), doc_type_other: q("#dm_other"), reference_no: q("#dm_ref"), status: q("#dm_status"),
+      request_date: q("#dm_req"), issue_date: q("#dm_iss"), purpose: q("#dm_purpose"),
+      requester_member_id: linkedMember ? linkedMember.id : "",
+      requester_name: q("#dm_name"), requester_nic: q("#dm_nic"), requester_address: q("#dm_addr"),
+      requester_phone: q("#dm_phone"), note: q("#dm_note"),
+    };
+    if (!payload.doc_type) return toast(t("doc_need_type"));
+    if (!payload.requester_name && !payload.requester_nic && !linkedMember) return toast(t("doc_need_requester"));
+    const btn = $("#dm_save"); btn.disabled = true;
+    try {
+      // recId survives a failed picture upload, so pressing Save again updates
+      // the record that was just created instead of adding a second one
+      if (!recId) { payload.gn_division_id = state.activeDivision; recId = (await api("POST", "/api/documents", payload)).id; }
+      else await api("PUT", "/api/documents/" + recId, payload);
+      for (const pid of Array.from(removed)) { await api("DELETE", "/api/document-photos/" + pid); removed.delete(pid); existing.splice(existing.findIndex(p => p.id === pid), 1); }
+      while (pending.length) {
+        const p = pending[0];
+        const fd = new FormData(); fd.append("photo", p.file); fd.append("kind", p.kind);
+        const res = await fetch("/api/documents/" + recId + "/photos", { method: "POST", body: fd });
+        if (!res.ok) { const e = await res.json().catch(() => ({})); throw new Error(p.file.name + ": " + (e.error || t("photo_upload_failed"))); }
+        existing.push({ id: (await res.json()).id, kind: p.kind });
+        pending.shift(); URL.revokeObjectURL(p.url);
+      }
+      close(); loadDocuments(document.getElementById("view")); toast(t("saved"));
+    } catch (e) {
+      toast(e.message); btn.disabled = false; drawPhotos();
+      loadDocuments(document.getElementById("view"));
+    }
+  };
+}
+
 // ---------- reports ----------
 function renderReports() {
   const view = document.getElementById("view");
@@ -1811,7 +2239,7 @@ function renderReports() {
       <table><thead><tr><th>${esc(t("gn_division"))}</th><th>${esc(t("ds_division"))}</th><th></th></tr></thead>
       <tbody>${activeDiv() ? `<tr>
           <td>${esc(divLabel(activeDiv()))}</td>
-          <td>${esc(activeDiv().ds_name || "")}</td>
+          <td>${esc(dsLabel(activeDiv()))}</td>
           <td style="text-align:right"><a class="btn sec sm" href="/report/division/${esc(state.activeDivision)}?lang=${esc(state.lang)}" target="_blank" rel="noopener">${esc(t("open_report"))}</a></td></tr>`
         : `<tr><td colspan="3" class="empty">—</td></tr>`}</tbody></table>
       <h3 style="margin-top:1.4rem">${esc(t("household_reports"))}</h3>

@@ -203,6 +203,9 @@ CREATE TABLE IF NOT EXISTS member (
   occupation     TEXT,
   occupation_detail TEXT,
   job_status     TEXT,
+  employment_type TEXT,             -- lookup: employment_type
+  pension_scheme TEXT,              -- lookup: pension_scheme (pensioners)
+  pension_no     TEXT,              -- Department of Pensions pension number
   mobile         TEXT,
   email          TEXT,
   photo_path     TEXT,
@@ -255,7 +258,7 @@ CREATE TABLE IF NOT EXISTS welfare_enrolment (
   household_id    TEXT NOT NULL REFERENCES household(id),
   member_id       TEXT REFERENCES member(id),
   program_id      TEXT NOT NULL REFERENCES welfare_program(id),
-  beneficiary_ref TEXT,
+  beneficiary_ref TEXT,             -- scheme's beneficiary / household reference no.
   amount          REAL,
   status          TEXT,             -- active | suspended | ended
   start_date      TEXT,
@@ -453,6 +456,7 @@ CREATE TABLE IF NOT EXISTS app_config (
   log_retention_days INTEGER NOT NULL DEFAULT 180,
   issue_email     TEXT,          -- recipient group for in-app issue reports
   gn_no_seed      INTEGER NOT NULL DEFAULT 0, -- version of gn_numbers.csv applied
+  div_data_seed   INTEGER NOT NULL DEFAULT 0, -- version of the division list / clean-up applied
 
   created_at      TEXT,
   updated_at      TEXT
@@ -613,6 +617,50 @@ CREATE TABLE IF NOT EXISTS work_transfer (
 );
 CREATE INDEX IF NOT EXISTS ix_transfer_div ON work_transfer(gn_division_id, transfer_date);
 
+-- ---------- Document reports ----------
+-- The register of documents the GN officer issues or certifies for people:
+-- character certificates, residence certificates, NIC applications, income
+-- certificates, permits and so on. Each record notes the document type
+-- (lookup: document_type), who asked for it (optionally linked to a member in
+-- the division; name/NIC are copied so the record stays readable if the member
+-- record changes) and its status. Division-scoped.
+CREATE TABLE IF NOT EXISTS document_report (
+  id                  TEXT PRIMARY KEY,
+  gn_division_id      TEXT NOT NULL REFERENCES gn_division(id),
+  doc_type            TEXT NOT NULL,          -- lookup: document_type
+  doc_type_other      TEXT,                   -- free text when doc_type = other
+  reference_no        TEXT,                   -- officer's / certificate number
+  request_date        TEXT,
+  issue_date          TEXT,
+  status              TEXT NOT NULL DEFAULT 'pending', -- pending | issued | forwarded | rejected
+  purpose             TEXT,                   -- what the document is needed for
+  requester_member_id TEXT REFERENCES member(id),
+  requester_name      TEXT,
+  requester_nic       TEXT,
+  requester_address   TEXT,
+  requester_phone     TEXT,
+  note                TEXT,
+  user_id             TEXT,                   -- who recorded it
+  created_at          TEXT NOT NULL,
+  updated_at          TEXT NOT NULL,
+  deleted_at          TEXT
+);
+CREATE INDEX IF NOT EXISTS ix_docrep_div    ON document_report(gn_division_id, request_date);
+CREATE INDEX IF NOT EXISTS ix_docrep_member ON document_report(requester_member_id);
+
+-- Pictures attached to a document report (a scan/photo of the document, the
+-- requester, their ID card...). Files live in <app-data>/documents/<report-id>/,
+-- like member photos; this table only holds the file name.
+CREATE TABLE IF NOT EXISTS document_report_photo (
+  id          TEXT PRIMARY KEY,
+  report_id   TEXT NOT NULL REFERENCES document_report(id),
+  kind        TEXT NOT NULL DEFAULT 'document', -- document | requester | id_card | other
+  file_name   TEXT NOT NULL,
+  caption     TEXT,
+  created_at  TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_docrep_photo ON document_report_photo(report_id);
+
 -- ---------- Saved criteria filters (per user) ----------
 CREATE TABLE IF NOT EXISTS saved_filter (
   id         TEXT PRIMARY KEY,
@@ -624,3 +672,26 @@ CREATE TABLE IF NOT EXISTS saved_filter (
   deleted_at TEXT
 );
 CREATE INDEX IF NOT EXISTS ix_saved_filter_user ON saved_filter(user_id);
+
+-- ---------- Lookup indexes for household child tables ----------
+-- The household page, reports and the Advanced search criteria filter look
+-- these tables up by household (or member). Without an index SQLite scans the
+-- whole table once per household, e.g. the "flags" criterion took ~3.7 s on a
+-- 30k-household database and ~1 ms with ix_member_flag_member. IF NOT EXISTS
+-- makes this safe on existing installs: schema.sql runs on every start.
+CREATE INDEX IF NOT EXISTS ix_member_flag_member     ON member_flag(member_id);
+CREATE INDEX IF NOT EXISTS ix_hh_service_household   ON household_service(household_id);
+CREATE INDEX IF NOT EXISTS ix_hh_event_household     ON household_event(household_id);
+CREATE INDEX IF NOT EXISTS ix_land_holding_household ON land_holding(household_id);
+CREATE INDEX IF NOT EXISTS ix_land_crop_household    ON land_crop(household_id);
+CREATE INDEX IF NOT EXISTS ix_paddy_household        ON paddy_cultivation(household_id);
+CREATE INDEX IF NOT EXISTS ix_livestock_household    ON livestock(household_id);
+CREATE INDEX IF NOT EXISTS ix_poultry_household      ON poultry(household_id);
+CREATE INDEX IF NOT EXISTS ix_appliance_household    ON appliance(household_id);
+CREATE INDEX IF NOT EXISTS ix_vehicle_household      ON vehicle(household_id);
+CREATE INDEX IF NOT EXISTS ix_equipment_household    ON equipment(household_id);
+CREATE INDEX IF NOT EXISTS ix_permit_household       ON permit(household_id);
+CREATE INDEX IF NOT EXISTS ix_loan_household         ON loan(household_id);
+CREATE INDEX IF NOT EXISTS ix_state_aid_household    ON state_aid(household_id);
+CREATE INDEX IF NOT EXISTS ix_income_src_household   ON income_source(household_id);
+CREATE INDEX IF NOT EXISTS ix_expense_household      ON monthly_expense(household_id);

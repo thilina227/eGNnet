@@ -196,17 +196,21 @@ func (s *Server) handleHouseholdReport(w http.ResponseWriter, r *http.Request) {
 	members, _ := s.db.queryMaps(`SELECT * FROM member WHERE household_id=? AND deleted_at IS NULL ORDER BY serial_no, is_head DESC`, id)
 	fmt.Fprintf(&b, `<h2>%s (%d)</h2>`, tr("members_in_household"), len(members))
 	if len(members) > 0 {
-		fmt.Fprintf(&b, `<table><thead><tr><th>%s</th><th>%s</th><th>%s</th><th>%s</th><th>%s</th><th>%s</th></tr></thead><tbody>`,
-			tr("full_name"), tr("relationship"), tr("nic"), tr("gender"), tr("dob"), tr("occupation"))
+		fmt.Fprintf(&b, `<table><thead><tr><th>%s</th><th>%s</th><th>%s</th><th>%s</th><th>%s</th><th>%s</th><th>%s</th></tr></thead><tbody>`,
+			tr("full_name"), tr("relationship"), tr("nic"), tr("gender"), tr("dob"), tr("employment_type"), tr("occupation"))
 		for _, m := range members {
 			name := fmt.Sprint(orNil(m["full_name_en"]))
 			if name == "" {
 				name = fmt.Sprint(orNil(m["full_name_si"]))
 			}
-			fmt.Fprintf(&b, `<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>`,
+			emp := lab("employment_type", fmt.Sprint(orNil(m["employment_type"])))
+			if pn := strings.TrimSpace(fmt.Sprint(orNil(m["pension_no"]))); pn != "" {
+				emp += " (" + tr("pension_no") + ": " + pn + ")"
+			}
+			fmt.Fprintf(&b, `<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>`,
 				esc(name), esc(lab("relationship", fmt.Sprint(orNil(m["relationship_to_head"])))),
 				esc(orNil(m["nic"])), esc(lab("gender", fmt.Sprint(orNil(m["gender"])))),
-				esc(orNil(m["dob"])), esc(orNil(m["occupation"])))
+				esc(orNil(m["dob"])), esc(emp), esc(orNil(m["occupation"])))
 		}
 		b.WriteString(`</tbody></table>`)
 	} else {
@@ -217,10 +221,11 @@ func (s *Server) handleHouseholdReport(w http.ResponseWriter, r *http.Request) {
 	welfare, _ := s.db.queryMaps(`SELECT we.*, p.name_en AS program_name FROM welfare_enrolment we
 		JOIN welfare_program p ON p.id=we.program_id WHERE we.household_id=? AND we.deleted_at IS NULL`, id)
 	if len(welfare) > 0 {
-		fmt.Fprintf(&b, `<h2>%s</h2><table><thead><tr><th>%s</th><th>%s</th></tr></thead><tbody>`,
-			tr("welfare"), tr("program"), tr("amount"))
+		fmt.Fprintf(&b, `<h2>%s</h2><table><thead><tr><th>%s</th><th>%s</th><th>%s</th></tr></thead><tbody>`,
+			tr("welfare"), tr("program"), tr("welfare_ref"), tr("amount"))
 		for _, we := range welfare {
-			fmt.Fprintf(&b, `<tr><td>%s</td><td>%s</td></tr>`, esc(orNil(we["program_name"])), esc(orNil(we["amount"])))
+			fmt.Fprintf(&b, `<tr><td>%s</td><td>%s</td><td>%s</td></tr>`, esc(orNil(we["program_name"])),
+				esc(orNil(we["beneficiary_ref"])), esc(orNil(we["amount"])))
 		}
 		b.WriteString(`</tbody></table>`)
 	}
@@ -283,7 +288,7 @@ func (s *Server) handleDivisionReport(w http.ResponseWriter, r *http.Request) {
 		return k
 	}
 
-	drow, _ := s.db.queryMaps(`SELECT g.gn_no, g.name_en, g.name_si, g.name_ta, d.name_en AS ds_name
+	drow, _ := s.db.queryMaps(`SELECT g.gn_no, g.name_en, g.name_si, g.name_ta, d.name_en AS ds_name_en, d.name_si AS ds_name_si, d.name_ta AS ds_name_ta
 		FROM gn_division g JOIN ds_division d ON d.id=g.ds_division_id WHERE g.id=?`, id)
 	if len(drow) == 0 {
 		http.Error(w, "not found", 404)
@@ -297,7 +302,7 @@ func (s *Server) handleDivisionReport(w http.ResponseWriter, r *http.Request) {
 
 	var b strings.Builder
 	divName := gnLabel(D["gn_no"], D["name_"+lang], D["name_en"])
-	fmt.Fprintf(&b, `<h1>%s — %s</h1><p class="muted">%s: %s</p>`, tr("gn_division"), divName, tr("ds_division"), esc(D["ds_name"]))
+	fmt.Fprintf(&b, `<h1>%s — %s</h1><p class="muted">%s: %s</p>`, tr("gn_division"), divName, tr("ds_division"), esc(localName(D["ds_name_"+lang], D["ds_name_en"])))
 	fmt.Fprintf(&b, `<div class="kv"><div><b>%s</b>%d</div><div><b>%s</b>%d</div></div>`,
 		html.EscapeString(tr("households")), hhCount, html.EscapeString(tr("members")), memCount)
 
@@ -337,4 +342,12 @@ func gnLabel(no, name, nameEn any) string {
 		return c + " · " + n
 	}
 	return n
+}
+
+// localName is a division name in the report's language, else the English one.
+func localName(name, nameEn any) any {
+	if s, _ := name.(string); s != "" {
+		return s
+	}
+	return nameEn
 }
