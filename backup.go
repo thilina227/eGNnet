@@ -143,6 +143,18 @@ func (b *backupManager) start() {
 	}()
 }
 
+// shutdown stops the schedule and waits for a backup in progress to finish,
+// so the database can be closed safely (e.g. before an update restart).
+func (b *backupManager) shutdown() {
+	select {
+	case <-b.stop:
+	default:
+		close(b.stop)
+	}
+	b.runMu.Lock()
+	b.runMu.Unlock() //nolint:staticcheck // just waiting for run() to end
+}
+
 // runIfDue takes today's backup if scheduling is on and there is none yet.
 func (b *backupManager) runIfDue() {
 	if !b.config().Enabled {

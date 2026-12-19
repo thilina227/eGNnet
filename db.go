@@ -72,6 +72,7 @@ func (db *DB) migrate() error {
 	_, _ = db.Exec(`ALTER TABLE app_config ADD COLUMN backup_keep_daily INTEGER NOT NULL DEFAULT 7`)
 	_, _ = db.Exec(`ALTER TABLE app_config ADD COLUMN backup_keep_weekly INTEGER NOT NULL DEFAULT 4`)
 	_, _ = db.Exec(`ALTER TABLE app_config ADD COLUMN backup_keep_monthly INTEGER NOT NULL DEFAULT 6`)
+	_, _ = db.Exec(`ALTER TABLE app_config ADD COLUMN update_check INTEGER NOT NULL DEFAULT 1`)
 	_, _ = db.Exec(`ALTER TABLE member ADD COLUMN employment_type TEXT`)
 	_, _ = db.Exec(`ALTER TABLE member ADD COLUMN pension_scheme TEXT`)
 	_, _ = db.Exec(`ALTER TABLE member ADD COLUMN pension_no TEXT`)

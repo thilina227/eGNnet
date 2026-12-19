@@ -99,7 +99,7 @@ tbody tr:hover{background:var(--surface-2)}
 .badge-acknowledged{background:rgba(45,80,150,.14);color:#2c4b84}
 .badge-resolved{background:rgba(47,125,79,.15);color:var(--good)}
 .sm-select{width:auto;padding:.25rem .4rem;font-size:.8rem;margin:0 .3rem}
-a.btn{display:inline-flex;align-items:center;text-decoration:none}
+a.btn{display:inline-flex;align-items:center;text-decoration:none;font-size:.92rem;border-radius:8px;padding:.5rem .9rem}
 .avatar{width:34px;height:34px;border-radius:50%;object-fit:cover;display:inline-flex;align-items:center;justify-content:center;vertical-align:middle;background:#e7ece9}
 .avatar-ph{color:var(--accent-d);font-weight:700;font-size:.9rem}
 .photo-edit{display:flex;gap:1rem;align-items:center;margin:0 0 1rem}
@@ -184,3 +184,18 @@ tr.muted td{color:var(--fg-soft);opacity:.75}
 .doc-photo figcaption{display:flex;justify-content:space-between;align-items:center;gap:.3rem;padding:.3rem .4rem;font-size:.78rem}
 .doc-photo.pending{border-color:var(--accent);border-style:dashed}
 .doc-photo figcaption select{font-size:.78rem;padding:.15rem .3rem;max-width:110px}
+
+/* app updates: banner under the header + Settings card */
+#updateBanner{max-width:1200px;margin:0 auto;padding:0 1.1rem}
+#updateBanner:empty{display:none}
+.update-banner{display:flex;align-items:center;gap:.7rem;flex-wrap:wrap;margin-top:.9rem;
+  padding:.65rem 1rem;border-radius:var(--radius);background:rgba(15,110,99,.1);border:1px solid rgba(15,110,99,.35);font-size:.92rem}
+.update-banner.update-ready{background:rgba(47,125,79,.12);border-color:rgba(47,125,79,.45)}
+.update-banner.update-error{background:rgba(162,59,52,.08);border-color:rgba(162,59,52,.35)}
+.update-icon{font-size:1.2rem;color:var(--accent);font-weight:700}
+.update-msg{flex:1;min-width:14rem}
+.update-btns{display:flex;gap:.4rem;flex-wrap:wrap}
+.update-notes{white-space:pre-wrap;max-height:50vh;overflow:auto;background:var(--surface-2);border-radius:8px;padding:.8rem;font-size:.88rem}
+table.kv th{width:14rem;text-transform:none;letter-spacing:0;font-size:.85rem}
+.check-row{display:flex;align-items:center;gap:.5rem;margin-top:.9rem;font-size:.9rem;font-weight:500;color:var(--fg)}
+.check-row input{width:auto}

@@ -18,8 +18,9 @@ type Server struct {
 	db       *DB
 	log      *appLogger
 	backup   *backupManager
-	dataDir  string // per-user writable app-data folder (photos, logs, db)
+	dataDir  string   // per-user writable app-data folder (photos, logs, db)
 	sessions sync.Map // token -> session
+	updater  *updater // in-app updates from GitHub Releases (updater.go)
 }
 
 type session struct {
@@ -31,7 +32,7 @@ type session struct {
 }
 
 func newServer(db *DB, lg *appLogger, dataDir string) *Server {
-	return &Server{db: db, log: lg, dataDir: dataDir, backup: newBackupManager(db, dataDir, lg)}
+	return &Server{db: db, log: lg, dataDir: dataDir, backup: newBackupManager(db, dataDir, lg), updater: newUpdater(db, lg)}
 }
 
 func (s *Server) routes() http.Handler {
@@ -128,6 +129,13 @@ func (s *Server) routes() http.Handler {
 	mux.Handle("GET /api/issues/{id}/email", s.auth(s.handleIssueEmail))
 	mux.Handle("PUT /api/issues/{id}", s.auth(s.handleIssueUpdate))
 	mux.Handle("DELETE /api/issues/{id}", s.auth(s.handleIssueDelete))
+
+	// --- in-app updates (updater.go) ---
+	mux.Handle("GET /api/update/status", s.auth(s.handleUpdateStatus))
+	mux.Handle("POST /api/update/check", s.auth(s.handleUpdateCheck))
+	mux.Handle("POST /api/update/install", s.auth(s.handleUpdateInstall))
+	mux.Handle("POST /api/update/restart", s.auth(s.handleUpdateRestart))
+	mux.Handle("PUT /api/update/config", s.auth(s.handleUpdateConfig))
 
 	// --- application log / retention (admin settings) ---
 	mux.Handle("GET /api/admin/logs", s.auth(s.handleLogList))
