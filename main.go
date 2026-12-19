@@ -70,6 +70,7 @@ func main() {
 		fmt.Sprintf("eGNnet %s env=%s commit=%s", version, appEnv, commit))
 
 	srv := newServer(db, logger, dataDir)
+	srv.backup.start() // daily local backup + retention, in the background
 	httpSrv := &http.Server{
 		Handler:      srv.routes(),
 		ReadTimeout:  20 * time.Second,
@@ -94,6 +95,7 @@ func main() {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		_ = httpSrv.Shutdown(ctx)
 		cancel()
+		srv.backup.shutdown() // let a running backup finish first
 		db.Close()
 		if err := startUpdatedCopy(srv.updater.exePath, os.Args[1:]); err != nil {
 			fatalf("eGNnet was updated but could not restart itself. Please open eGNnet again.\n\n%v", err)
