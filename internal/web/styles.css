@@ -199,3 +199,5 @@ tr.muted td{color:var(--fg-soft);opacity:.75}
 table.kv th{width:14rem;text-transform:none;letter-spacing:0;font-size:.85rem}
 .check-row{display:flex;align-items:center;gap:.5rem;margin-top:.9rem;font-size:.9rem;font-weight:500;color:var(--fg)}
 .check-row input{width:auto}
+.update-close{background:transparent;color:var(--fg-soft);padding:.2rem .45rem;font-size:1rem;line-height:1}
+.update-close:hover{background:rgba(0,0,0,.06);color:var(--fg)}
