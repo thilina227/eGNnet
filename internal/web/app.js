@@ -264,7 +264,7 @@ function renderLogin() {
 
 // ---------- app shell ----------
 function renderApp() {
-  const nav = [["dashboard", t("dashboard")], ["households", t("households")], ["inventory", t("inventory")], ["diary", t("diary")], ["transfers", t("transfers")], ["documents", t("document_reports")], ["reports", t("reports")], ["settings", t("settings")]];
+  const nav = [["dashboard", t("dashboard")], ["households", t("households")], ["inventory", t("inventory")], ["diary", t("diary")], ["transfers", t("transfers")], ["documents", t("document_reports")], ["settings", t("settings")]];
   root.innerHTML = `
   <header class="app-header"><div class="row">
     <div class="brand">${esc(t("app_short"))}<small>${esc(state.me.officer_name || t("app_title"))}</small></div>
@@ -315,7 +315,6 @@ function renderCurrent() {
   if (state.view.name === "diary") return renderDiary();
   if (state.view.name === "transfers") return renderTransfers();
   if (state.view.name === "documents") return renderDocuments();
-  if (state.view.name === "reports") return renderReports();
   if (state.view.name === "settings") return renderSettings();
 }
 
@@ -331,7 +330,10 @@ async function renderDashboard() {
         <span class="ws-banner-name">${esc(divLabel(d))}</span>
         ${dsLabel(d) ? `<small>${esc(dsLabel(d))}</small>` : ""}
       </div>
-      ${state.myDivisions.length > 1 ? `<button class="btn sec sm" id="db_switch">${esc(t("switch_division"))}</button>` : ""}
+      <div class="ws-banner-actions">
+        ${d ? `<a class="btn sec sm" href="/report/division/${esc(state.activeDivision)}?lang=${esc(state.lang)}" target="_blank" rel="noopener">${esc(t("print_division_summary"))}</a>` : ""}
+        ${state.myDivisions.length > 1 ? `<button class="btn sec sm" id="db_switch">${esc(t("switch_division"))}</button>` : ""}
+      </div>
     </div>
     <div class="grid g2">
       <div class="stat"><div class="n">${stats.households}</div><div class="l">${esc(t("households"))}</div></div>
@@ -2301,25 +2303,6 @@ function documentModal(d) {
       loadDocuments(document.getElementById("view"));
     }
   };
-}
-
-// ---------- reports ----------
-function renderReports() {
-  const view = document.getElementById("view");
-  view.innerHTML = `
-    <div class="card">
-      <h2>${esc(t("reports"))}</h2>
-      <p class="muted">${esc(t("reports_help"))}</p>
-      <h3 style="margin-top:1rem">${esc(t("division_reports"))}</h3>
-      <table><thead><tr><th>${esc(t("gn_division"))}</th><th>${esc(t("ds_division"))}</th><th></th></tr></thead>
-      <tbody>${activeDiv() ? `<tr>
-          <td>${esc(divLabel(activeDiv()))}</td>
-          <td>${esc(dsLabel(activeDiv()))}</td>
-          <td style="text-align:right"><a class="btn sec sm" href="/report/division/${esc(state.activeDivision)}?lang=${esc(state.lang)}" target="_blank" rel="noopener">${esc(t("open_report"))}</a></td></tr>`
-        : `<tr><td colspan="3" class="empty">—</td></tr>`}</tbody></table>
-      <h3 style="margin-top:1.4rem">${esc(t("household_reports"))}</h3>
-      <p class="muted">${esc(t("household_reports_help"))}</p>
-    </div>`;
 }
 
 boot();
