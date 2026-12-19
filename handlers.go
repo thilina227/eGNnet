@@ -314,10 +314,31 @@ func (s *Server) handleHouseholdUpdate(w http.ResponseWriter, r *http.Request) {
 
 // DELETE /api/households/{id}
 func (s *Server) handleHouseholdDelete(w http.ResponseWriter, r *http.Request) {
+	// Soft delete: the household row gets deleted_at and every list, search,
+	// filter, export, report and count already skips it (members, welfare,
+	// assets are all reached through the household). Rows stay in the DB so a
+	// backup/central sync can still see the delete and a mistake can be traced
+	// in the audit log.
 	sess := sessionFrom(r)
 	id := r.PathValue("id")
+	var div string
+	err := s.db.QueryRow(`SELECT gn_division_id FROM household WHERE id=? AND deleted_at IS NULL`, id).Scan(&div)
+	if err == sql.ErrNoRows {
+		writeJSON(w, 404, map[string]string{"error": "household not found"})
+		return
+	} else if err != nil {
+		writeJSON(w, 500, map[string]string{"error": err.Error()})
+		return
+	}
+	if !contains(s.divisionIDsForUser(sess.userID), div) {
+		writeJSON(w, 403, map[string]string{"error": "division not assigned to you"})
+		return
+	}
 	now := nowISO()
-	s.db.Exec(`UPDATE household SET deleted_at=? WHERE id=?`, now, id)
+	if _, err := s.db.Exec(`UPDATE household SET deleted_at=?, updated_at=? WHERE id=? AND deleted_at IS NULL`, now, now, id); err != nil {
+		writeJSON(w, 500, map[string]string{"error": err.Error()})
+		return
+	}
 	s.db.audit(sess.userID, "household", id, "delete", nil)
 	writeJSON(w, 200, map[string]any{"ok": true})
 }
