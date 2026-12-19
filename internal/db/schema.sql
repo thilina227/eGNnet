@@ -457,6 +457,11 @@ CREATE TABLE IF NOT EXISTS app_config (
   issue_email     TEXT,          -- recipient group for in-app issue reports
   gn_no_seed      INTEGER NOT NULL DEFAULT 0, -- version of gn_numbers.csv applied
   div_data_seed   INTEGER NOT NULL DEFAULT 0, -- version of the division list / clean-up applied
+  backup_enabled  INTEGER NOT NULL DEFAULT 1, -- daily local backup on/off
+  backup_dir      TEXT,                       -- backup folder; NULL/'' = <app-data>/backups
+  backup_keep_daily   INTEGER NOT NULL DEFAULT 7,
+  backup_keep_weekly  INTEGER NOT NULL DEFAULT 4,
+  backup_keep_monthly INTEGER NOT NULL DEFAULT 6,
 
   created_at      TEXT,
   updated_at      TEXT

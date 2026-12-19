@@ -1152,6 +1152,7 @@ async function renderSettings() {
     <div class="card" id="myDivisionsCard"></div>
     <div class="card" id="updateCard"></div>
     <div class="card" id="issuesCard"></div>
+    <div class="card" id="backupsCard"></div>
     <div class="card">
       <h2>${esc(t("log_retention"))}</h2>
       <p class="muted">${esc(t("log_retention_help"))}</p>
@@ -1199,6 +1200,72 @@ async function renderSettings() {
   renderUpdateCard(view);
   pollUpdate();
   renderIssuesCard(view);
+  renderBackupsCard(view);
+}
+
+// ---------- settings: scheduled local backups ----------
+let backupPoll = null;
+async function renderBackupsCard(view) {
+  const card = view.querySelector("#backupsCard");
+  if (!card) return;
+  clearTimeout(backupPoll);
+  let d;
+  try { d = await api("GET", "/api/admin/backups"); }
+  catch (e) { card.innerHTML = `<h2>${esc(t("backups"))}</h2><p class="muted">${esc(e.message)}</p>`; return; }
+  const c = d.config, st = d.status || {};
+  const keepLabel = k => (k || []).map(r => `<span class="badge badge-info">${esc(t("backup_keep_" + r))}</span>`).join(" ");
+  let statusLine = "";
+  if (st.running) statusLine = `<p><span class="badge badge-warn">${esc(t("backup_running"))}</span></p>`;
+  else if (st.last_run_at && !st.last_ok) statusLine = `<p><span class="badge badge-error">${esc(t("backup_failed"))}</span> ${esc(st.last_run_at)} — ${esc(st.last_error || "")}</p>`;
+  else if (st.last_run_at) statusLine = `<p class="muted">${esc(t("backup_last_ok"))}: ${esc(st.last_run_at)} (${esc(st.last_file || "")})</p>`;
+  card.innerHTML = `
+    <h2>${esc(t("backups"))}</h2>
+    <p class="muted">${esc(t("backups_help"))}</p>
+    <div class="toolbar">
+      <label class="check"><input type="checkbox" id="bk_en" ${c.enabled ? "checked" : ""}> ${esc(t("backup_enabled"))}</label>
+    </div>
+    <div class="toolbar">
+      <div class="field grow"><label>${esc(t("backup_folder"))}</label>
+        <input id="bk_dir" value="${esc(c.dir || "")}" placeholder="${esc(d.default_dir)}"></div>
+    </div>
+    <p class="muted" style="margin-top:-.5rem">${esc(t("backup_folder_help"))}</p>
+    <div class="toolbar">
+      <div class="field"><label>${esc(t("backup_keep_daily_n"))}</label><input id="bk_d" type="number" min="0" max="365" value="${esc(c.keep_daily)}"></div>
+      <div class="field"><label>${esc(t("backup_keep_weekly_n"))}</label><input id="bk_w" type="number" min="0" max="365" value="${esc(c.keep_weekly)}"></div>
+      <div class="field"><label>${esc(t("backup_keep_monthly_n"))}</label><input id="bk_m" type="number" min="0" max="365" value="${esc(c.keep_monthly)}"></div>
+      <button class="btn" id="bk_save">${esc(t("save"))}</button>
+      <button class="btn sec" id="bk_run" ${st.running ? "disabled" : ""}>${esc(t("backup_now"))}</button>
+    </div>
+    ${statusLine}
+    <h3>${esc(t("backup_files"))} · ${d.backups.length} · ${esc(fmtBytes(d.total_bytes))}</h3>
+    <p class="muted">${esc(t("backup_location"))}: <code>${esc(d.dir)}</code></p>
+    ${d.list_error ? `<p class="muted">${esc(d.list_error)}</p>` : ""}
+    <table><thead><tr><th>${esc(t("date"))}</th><th>${esc(t("file"))}</th><th>${esc(t("size"))}</th><th>${esc(t("backup_kept_as"))}</th><th></th></tr></thead>
+    <tbody>${d.backups.length ? d.backups.map(b => `<tr>
+        <td>${esc(b.taken_at)}</td><td>${esc(b.name)}</td><td>${esc(fmtBytes(b.size_bytes))}</td>
+        <td>${keepLabel(b.keep)}</td>
+        <td style="text-align:right"><a class="btn sec sm" href="/api/admin/backups/${encodeURIComponent(b.name)}">${esc(t("download"))}</a></td></tr>`).join("")
+      : `<tr><td colspan="5" class="empty">${esc(t("backup_none"))}</td></tr>`}</tbody></table>`;
+
+  card.querySelector("#bk_save").onclick = async () => {
+    try {
+      await api("PUT", "/api/admin/backup-config", {
+        enabled: card.querySelector("#bk_en").checked,
+        dir: card.querySelector("#bk_dir").value.trim(),
+        keep_daily: Number(card.querySelector("#bk_d").value),
+        keep_weekly: Number(card.querySelector("#bk_w").value),
+        keep_monthly: Number(card.querySelector("#bk_m").value),
+      });
+      toast(t("saved"));
+      setTimeout(() => renderBackupsCard(view), 500);
+    } catch (e) { toast(e.message); }
+  };
+  card.querySelector("#bk_run").onclick = async () => {
+    try { await api("POST", "/api/admin/backups/run"); toast(t("backup_started")); renderBackupsCard(view); }
+    catch (e) { toast(e.message); }
+  };
+  // while a backup runs, refresh until it finishes (stops if Settings is left)
+  if (st.running) backupPoll = setTimeout(() => { if (document.body.contains(card)) renderBackupsCard(view); }, 2000);
 }
 
 // ---------- app updates (GitHub Releases; the officer approves every install) ----------
