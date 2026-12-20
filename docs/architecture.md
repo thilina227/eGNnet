@@ -1,6 +1,6 @@
 # eGNnet — Architecture
 
-_Technical reference for developers and maintainers. Describes eGNnet as built (v0.4.x).
+_Technical reference for developers and maintainers. Describes eGNnet as built (v0.4.3).
 Mermaid diagrams render on GitHub._
 
 Related documents:
@@ -14,10 +14,11 @@ Related documents:
 eGNnet is a household records system for a Sri Lankan **Grama Niladhari (GN) division**. One
 household form becomes one `household` record with its housing, members, welfare, land, assets
 and economy. On top of the household records it keeps the GN office's own registers: office
-inventory, work diary, work transfers and the register of documents (certificates, applications)
-issued to people.
+inventory, work diary, work transfers, officer handovers and the register of documents
+(certificates, applications) issued to people.
 
-It is a **local, single-user desktop application**:
+It is a **local desktop application**, used by one officer at a time on one PC (a handover adds
+the next officer's login):
 
 - one self-contained executable (`eGNnet.exe` on Windows, `egnnet-linux-amd64` on Linux);
 - an embedded web server that only listens on `127.0.0.1`;
@@ -134,6 +135,8 @@ functional module lives in its own file:
 | `main.go` | Flags, app-data folder, single-instance check, start-up and shutdown, restart after update |
 | `server.go` | `Server` struct, route table, SPA file serving, auth and logging middleware, JSON helpers |
 | `auth.go` | `GET /api/config`, first-run setup, login/logout, `/api/me`, active division (workspace) |
+| `officers.go` | Officer details, password change, recovery key and "Forgot password?" reset, officer handover and its printable record |
+| `restore.go` | Restore from a backup zip: first-run restore on a new PC and restore from Settings |
 | `db.go` | Open SQLite, `migrate()`, seeding, UUID generator, `audit()` helper |
 | `divisions_migrate.go` | Versioned load of the national division list and clean-up of the v0.1 sample rows |
 | `gnnumbers.go` | Sorting by traditional GN number (`645`, `621A`, `J 212`) |
@@ -150,7 +153,7 @@ functional module lives in its own file:
 | `transfers.go` | Transfer-of-work log |
 | `issues.go` | In-app issue reports and diagnostics snapshot, email composition |
 | `applog.go`, `adminlog.go` | Operational log (DB table + rolling JSONL file), retention, log viewer/export endpoints |
-| `backup.go`, `backup_handlers.go` | Daily backup job, retention, manual backup, download |
+| `backup.go`, `backup_handlers.go` | Daily backup job, retention, manual backup, download (restore is in `restore.go`) |
 | `updater.go` | Update check, download + checksum verification, exe swap, restart |
 | `buildinfo.go` | Build-time `appEnv` / `version` / `commit`, `GET /api/version` |
 | `ui_windows.go`, `ui_other.go` | Platform UI shells |
@@ -208,13 +211,16 @@ sequenceDiagram
 | Aspect | Implementation |
 |---|---|
 | Network exposure | Listens on `127.0.0.1` only by default. Changing `-addr` to a LAN address would expose it and is not a supported set-up. |
-| Accounts | One account is created by the first-run setup. Passwords are hashed with bcrypt (default cost). Setup refuses to run again once complete. |
+| Accounts | The first-run setup creates the first officer and login; each officer handover can add the next officer's login. Passwords (4+ characters) and recovery keys are hashed with bcrypt (default cost). Setup refuses to run again once complete. |
+| Password recovery | The officer creates a one-time recovery key (16 characters, shown once, kept by the DS office). `POST /api/password-reset` (public, the sign-in screen's "Forgot password?") takes username + key + new password; 5 failed attempts per username lock it for 15 minutes; a successful reset uses the key up and ends that user's sessions. The UI reminds the officer until a key exists. |
 | Sessions | Random 192-bit token in an `HttpOnly`, `SameSite=Lax` cookie `egnnet_session`, valid 12 hours. Sessions live in memory, so restarting the app signs the officer out. |
 | Authorisation | Every non-public route is wrapped in `s.auth`. There is one role in practice (`gn_officer`); the officer is also the administrator of their install, so Settings endpoints need only a signed-in user. `role`, `scope_level` and `scope_id` on `app_user` are reserved for the central tier. |
-| Division scope | Officers are linked to GN divisions through `officer_assignment`. Lists, stats, filters, reports, inventory, diary, transfers and documents are limited to the **active division** (the "workspace"), or to all current assignments when none is chosen. Creating a household, deleting a household and the office registers check that the division is assigned. |
+| Division scope | Officers are linked to GN divisions through `officer_assignment`. Lists, stats, filters, reports, inventory, diary, transfers and documents are limited to the **active division** (the "workspace"), or to all current assignments when none is chosen. Creating a household, deleting a household and the office registers check that the division is assigned. A handover only moves divisions the outgoing officer holds. |
+| Sensitive actions | Handover, restore in Settings and creating a recovery key need the signed-in officer's password again; a handover to an officer already on the PC also needs that officer's password. |
+| Public endpoints | Only config, version, setup, login/logout, `/api/me`, i18n, the division lists, `POST /api/password-reset`, and `POST /api/restore` (refused once setup is done). `/report/handover/{id}` accepts a session or a one-hour print token (so the outgoing officer can print right after being signed out). |
 | SQL injection | Values are always bound parameters. Column and table names come from fixed whitelists in code (asset collections, filter field registry), never from requests. |
 | XSS | The SPA escapes every value with `esc()`; server-rendered reports escape with `html.EscapeString`. |
-| Uploads | Photos are limited to JPEG, PNG or WebP (sniffed), at most 5 MiB; files are stored under generated names; paths are reduced with `filepath.Base`. Up to 30 pictures per document report. |
+| Uploads | Photos are limited to JPEG, PNG or WebP (sniffed), at most 5 MiB; files are stored under generated names; paths are reduced with `filepath.Base`. Up to 30 pictures per document report. Backup zips for restore are limited to 4 GiB and only restore into the known picture folders. |
 | Logging | `app_log` and `logs/app.log` record user, action and a short detail. Request bodies and citizen data are never logged; 5xx responses log only method, path (UUIDs) and status. |
 | Updates | Downloads only from the project's GitHub releases over HTTPS, verified against `SHA256SUMS.txt` before the exe is swapped. Nothing installs without the officer's approval. |
 | Data at rest | The database is a plain SQLite file in the user's profile. Encryption at rest is left to Windows (BitLocker). |
@@ -280,6 +286,7 @@ engine and lets the browser shape Sinhala and Tamil text correctly. Reports:
 | `/report/filter` | Result of a criteria filter |
 | `/report/documents` | Document register for a date range |
 | `/report/document/{id}` | One document record with its pictures |
+| `/report/handover/{id}` | Officer handover record with both officers' accepted statements and signature lines |
 
 Every report takes `?lang=en|si|ta` (default: the install's default language).
 
@@ -303,7 +310,7 @@ installer). Uninstalling never removes the app-data folder.
 
 | Job | Schedule | What it does |
 |---|---|---|
-| Backup (`backup.go`) | First run of the day, then checked hourly | `VACUUM INTO` a consistent snapshot, zip it with `photos/` and `documents/` to a temp file, rename into place. Then grandfather-father-son retention: keep newest per day for 7 days, per week for 4 weeks, per month for 6 months (configurable), plus anything from the last 24 hours. Only files named like eGNnet backups are ever deleted. |
+| Backup (`backup.go`) | First run of the day, then checked hourly (also before a restore) | `VACUUM INTO` a consistent snapshot, zip it with `photos/` and `documents/` to a temp file, rename into place. Then grandfather-father-son retention: keep newest per day for 7 days, per week for 4 weeks, per month for 6 months (configurable), plus anything from the last 24 hours. Only files named like eGNnet backups are ever deleted. |
 | Log retention (`applog.go`) | Daily sweep | Deletes `app_log` and `audit_log` rows and rotated log files older than `log_retention_days` (default 180). |
 | Update check (`updater.go`) | 20 s after start, then every 6 h (can be turned off) | Queries GitHub for the newest build of this binary's channel and shows a banner. |
 
@@ -340,6 +347,37 @@ Officers report bugs, suggestions and questions from Settings. Each report is st
 operational-log lines; never citizen data). The app then opens a pre-addressed email (to the
 configured group, `app_config.issue_email`) in the officer's own mail client, or lets them copy
 it. `github_issue_number` and `synced` are reserved for a future mailbox-to-GitHub automation.
+
+### 5.9 Officer accounts and handover
+
+The records on a PC belong to the GN division, not to the officer. **Settings → Officer
+handover** moves some or all of the officer's divisions to the next officer, with both officers
+at the computer:
+
+1. The outgoing officer picks the divisions, date (today or earlier) and reason (retirement,
+   transfer, promotion, leave, other) and confirms with their password.
+2. The incoming officer is either a **new officer** (name, NIC, contact, username, password; a
+   login and a recovery key are created for them) or an **officer already on this PC** (an
+   acting officer, or one coming back), who confirms with their own password.
+3. Both officers tick every acceptance statement (wording in the i18n files as
+   `handover_ack_<code>`; the server checks the codes).
+4. In one transaction: assignments end and start on the handover date, a completed
+   `work_transfer` is written per division, and an `officer_handover` row is saved.
+5. On a **full** handover the outgoing officer is signed out and their login switched off; their
+   officer row and history remain. A one-hour print token lets them print the handover record
+   straight away. The register (`GET /api/handover/register`) lists past handovers, and
+   `GET /api/handover/history` shows who held each division and when.
+
+Officers can also correct their own details (`PUT /api/officer/me`), change their password and
+create a recovery key from Settings.
+
+### 5.10 Restore from a backup
+
+`restore.go` restores a backup zip either on the first-run screen of a new PC (moving to a new
+computer) or from **Settings → Backups** on a PC in use (password confirmation and a safety
+backup first). The backup database is attached and its rows copied into the live database table
+by table, using the columns both have, so older backups restore into newer versions; then
+`migrate()` runs and every session ends. See [database.md](database.md#backup-and-restore).
 
 ---
 

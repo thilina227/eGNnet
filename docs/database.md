@@ -1,6 +1,6 @@
 # eGNnet — Database design
 
-_Technical reference for the eGNnet data model, as built (v0.4.x). The authoritative definition
+_Technical reference for the eGNnet data model, as built (v0.4.3). The authoritative definition
 is [`internal/db/schema.sql`](../internal/db/schema.sql) plus the column additions in
 [`db.go`](../db.go) `migrate()`. Mermaid diagrams render on GitHub._
 
@@ -13,7 +13,7 @@ Related documents: [Architecture](architecture.md) · [Tech stack](tech-stack.md
 - **Engine:** SQLite 3, embedded through the pure-Go driver `modernc.org/sqlite` (no CGO, no DLL).
 - **Location:** one file, `eGNnet.db`, in the app-data folder (`%LOCALAPPDATA%\eGNnet\` on
   Windows, `~/.egnnet/` on Linux). `-db <path>` overrides it.
-- **Size of the model:** 44 tables in ten groups. The household form alone is 22 tables (one
+- **Size of the model:** 45 tables in ten groups. The household form alone is 22 tables (one
   household with housing, members and 13 kinds of child records).
 - **Reference data shipped:** 9 provinces, 25 districts, 340 DS divisions, 14,020 GN divisions
   (13,945 with their traditional GN number), 239 coded options in 39 categories, 4 welfare
@@ -69,6 +69,8 @@ erDiagram
   OFFICER ||--o{ OFFICER_ASSIGNMENT : holds
   OFFICER ||--o| APP_USER : signs_in_as
   APP_USER ||--o{ SAVED_FILTER : owns
+  OFFICER |o--o{ OFFICER_HANDOVER : "hands over (from)"
+  OFFICER |o--o{ OFFICER_HANDOVER : "takes over (to)"
   PROVINCE { text id PK
     text code
     text name_en
@@ -102,7 +104,17 @@ erDiagram
     text password_hash
     text role
     text language_pref
-    text active_division_id }
+    int is_active
+    text active_division_id
+    text recovery_hash }
+  OFFICER_HANDOVER { text id PK
+    text handover_date
+    text from_officer_id FK
+    text to_officer_id FK
+    text reason
+    text division_ids "JSON"
+    text outgoing_accepted "JSON"
+    text incoming_accepted "JSON" }
   SAVED_FILTER { text id PK
     text user_id FK
     text name
@@ -112,6 +124,19 @@ erDiagram
 Officer to division is a **many-to-many dated assignment**: one officer can hold several
 current divisions, ending a division is `is_current = 0` plus `end_date`, and the posting
 history stays. `app_user.active_division_id` remembers the last workspace.
+
+**Officer handover** (v0.4.3) moves divisions from one officer to the next in one transaction:
+the outgoing officer's assignments for those divisions end on the handover date and the
+incoming officer's start on the same date; a new `officer` and `app_user` are created for a new
+officer (or an existing login is reused, and switched back on for an officer who returns); one
+completed `work_transfer` row is added per division; and an `officer_handover` row records the
+reason, the divisions (ids and names as they were), and the acceptance statement codes both
+officers ticked. When every division is handed over, the outgoing login is switched off
+(`is_active = 0`) but kept, so the diary, transfers and audit log still show who did what.
+
+**Passwords.** `password_hash` and `recovery_hash` are bcrypt hashes. The recovery key is a
+one-time 16-character key (no look-alike characters) shown once to the officer, to be kept by the
+Divisional Secretariat; a reset with it clears `recovery_hash`, so a new key must be created.
 
 ### 3.3 Household, housing, members and welfare
 
@@ -465,7 +490,7 @@ Dated link between an officer and a GN division they serve. Several can be curre
 
 #### `app_user`
 
-Login account. One per install today. `role`/`scope_level`/`scope_id` are reserved for the central tier.
+Login account. One per officer; a handover adds the incoming officer's login and switches the outgoing one off (`is_active = 0`). `recovery_hash`, `recovery_created_at` and `password_changed_at` are added by `migrate()`. `role`/`scope_level`/`scope_id` are reserved for the central tier.
 
 | Column | Type | Constraints | Notes |
 |---|---|---|---|
@@ -483,6 +508,34 @@ Login account. One per install today. `role`/`scope_level`/`scope_id` are reserv
 | `created_at` | TEXT | NOT NULL |  |
 | `updated_at` | TEXT | NOT NULL |  |
 | `deleted_at` | TEXT |  |  |
+| `recovery_hash` | TEXT |  |  |
+| `recovery_created_at` | TEXT |  |  |
+| `password_changed_at` | TEXT |  |  |
+
+#### `officer_handover`
+
+Register of officer handovers: which divisions passed from which officer to which, why, when, and the acceptance statements both officers ticked.
+
+| Column | Type | Constraints | Notes |
+|---|---|---|---|
+| `id` | TEXT | PK |  |
+| `handover_date` | TEXT | NOT NULL |  |
+| `from_officer_id` | TEXT | FK → officer.id |  |
+| `from_officer` | TEXT | NOT NULL |  |
+| `to_officer_id` | TEXT | FK → officer.id |  |
+| `to_officer` | TEXT | NOT NULL |  |
+| `to_username` | TEXT |  |  |
+| `reason` | TEXT | NOT NULL | retirement \| transfer \| promotion \| leave \| other |
+| `reason_detail` | TEXT |  |  |
+| `note` | TEXT |  |  |
+| `division_ids` | TEXT | NOT NULL | JSON array of gn_division ids |
+| `division_names` | TEXT |  | for display, as they were named at handover |
+| `full_handover` | INTEGER | NOT NULL, default 0 | 1 = all the outgoing officer's divisions |
+| `outgoing_accepted` | TEXT | NOT NULL | JSON array of accepted statement codes |
+| `incoming_accepted` | TEXT | NOT NULL |  |
+| `accepted_at` | TEXT | NOT NULL |  |
+| `user_id` | TEXT |  | the outgoing officer's login, who recorded it |
+| `created_at` | TEXT | NOT NULL |  |
 
 #### `saved_filter`
 
@@ -1180,7 +1233,6 @@ Issue / feedback reports raised in the app, with a diagnostics snapshot.
 | `updated_at` | TEXT | NOT NULL |  |
 | `deleted_at` | TEXT |  |  |
 
-
 ### Lookup categories
 
 Codes stored in the columns above. Labels in English, Sinhala and Tamil are in `lookup_option`.
@@ -1268,6 +1320,7 @@ Codes stored in the columns above. Labels in English, Sinhala and Tamil are in `
 | `monthly_expense` | `ix_expense_household` | household_id | |
 | `officer_assignment` | `ix_assign_division` | gn_division_id, is_current | |
 | `officer_assignment` | `ix_assign_officer` | officer_id, is_current | |
+| `officer_handover` | `ix_handover_date` | handover_date | |
 | `paddy_cultivation` | `ix_paddy_household` | household_id | |
 | `permit` | `ix_permit_household` | household_id | |
 | `poultry` | `ix_poultry_household` | household_id | |
@@ -1358,6 +1411,11 @@ loses its division.
 | First-run setup | `officer`, one `officer_assignment` per chosen division, `app_user` (bcrypt hash), `setup_complete = 1` |
 | Create / edit a record | Row inserted/updated with `created_at`/`updated_at`; `audit_log` row written |
 | Delete a household, member, entry... | `deleted_at` set (soft delete); `audit_log` row written. Child rows of a household are left as they are. |
+| Change password | `app_user.password_hash` and `password_changed_at` updated (the officer confirms with the current password) |
+| Create a recovery key | `recovery_hash` (bcrypt) and `recovery_created_at` set; the key itself is never stored |
+| Reset password with the key | New `password_hash`; `recovery_hash` cleared (one-time); sessions end |
+| Officer handover | Assignments ended/started on the handover date; incoming `officer`/`app_user` created or re-activated; a `work_transfer` per division; one `officer_handover` row; outgoing login switched off on a full handover |
+| Restore from a backup | Rows of every table present in both databases replaced from the backup in one transaction; pictures restored; `migrate()` brings old backups up to date; everyone signed out |
 | Delete a photo / picture | File removed from disk; `photo_path` cleared or `document_report_photo` row deleted |
 | End a division assignment | `officer_assignment.is_current = 0`, `end_date` set; records untouched |
 | Retention sweep (daily) | `app_log` and `audit_log` rows older than `log_retention_days` (default 180) deleted |
@@ -1366,9 +1424,23 @@ loses its division.
 ### Backup and restore
 
 A backup zip contains `eGNnet.db` (a consistent `VACUUM INTO` snapshot taken while the app runs)
-and the `photos/` and `documents/` folders. To restore: close eGNnet, replace the contents of
-the app-data folder with the zip's contents, start eGNnet. `migrate()` brings an older backup up
-to the current schema on start.
+and the `photos/` and `documents/` folders.
+
+Restore is built in (`restore.go`, v0.4.3):
+
+- **On a new PC:** the first-run screen offers *Restore from a backup* instead of setting up
+  (`POST /api/restore`, the body is the zip). It is refused once setup is done, so it can never
+  overwrite records already on a PC.
+- **On a PC already in use:** *Settings → Backups → Restore* (`POST /api/admin/restore`). The
+  officer confirms with their password; a safety backup of the current data is taken first.
+
+The backup's database is not swapped in as a file, because the app keeps its database open.
+It is `ATTACH`ed and, in one transaction, the rows of every table that both databases have are
+replaced with the backup's rows, using the columns both have. A backup from an older version
+therefore restores into a newer one, and `migrate()` then adds anything newer. Backups must come
+from a PC that was set up. Pictures are restored only into the known folders, a backup folder
+setting that does not exist on the new PC falls back to the default, and all sessions end
+because the restored logins may differ. Uploads are limited to 4 GiB.
 
 ---
 
