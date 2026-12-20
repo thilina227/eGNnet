@@ -2549,10 +2549,10 @@ async function renderHandoverCard(view) {
     <table><thead><tr><th>${esc(t("date"))}</th><th>${esc(t("handover_outgoing"))} → ${esc(t("handover_incoming"))}</th>
       <th>${esc(t("handover_reason"))}</th><th>${esc(t("handover_divisions"))}</th><th></th></tr></thead>
     <tbody>${reg.length ? reg.map(h => `<tr>
-      <td>${esc(h.handover_date)}</td><td>${esc(h.from_officer)} → <strong>${esc(h.to_officer)}</strong></td>
+      <td style="white-space:nowrap">${esc(h.handover_date)}</td><td>${esc(h.from_officer)} → <strong>${esc(h.to_officer)}</strong></td>
       <td>${esc(t("handover_reason_" + h.reason))}${h.reason_detail ? `<br><small class="muted">${esc(h.reason_detail)}</small>` : ""}</td>
       <td>${esc(h.division_names)}</td>
-      <td style="text-align:right"><a class="btn sec sm" href="/report/handover/${esc(h.id)}?lang=${esc(state.lang)}" target="_blank" rel="noopener">${esc(t("print_report"))}</a></td></tr>`).join("")
+      <td style="text-align:right;white-space:nowrap"><a class="btn sec sm" href="/report/handover/${esc(h.id)}?lang=${esc(state.lang)}" target="_blank" rel="noopener">${esc(t("print_report"))}</a></td></tr>`).join("")
       : `<tr><td colspan="5" class="empty">${esc(t("handover_none"))}</td></tr>`}</tbody></table>
     <h3>${esc(t("posting_history"))}</h3>
     <table><thead><tr><th>${esc(t("gn_division"))}</th><th>${esc(t("officer"))}</th><th>${esc(t("from_date"))}</th><th>${esc(t("to_date"))}</th></tr></thead>
