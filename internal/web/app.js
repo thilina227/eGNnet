@@ -290,6 +290,7 @@ function renderApp() {
     </div>
   </div></header>
   <div id="updateBanner"></div>
+  <div id="keyBanner"></div>
   <main id="view"></main>`;
 
   root.querySelectorAll("[data-nav]").forEach(a => a.onclick = e => { e.preventDefault(); state.view = { name: a.dataset.nav }; renderCurrent(); });
@@ -302,6 +303,7 @@ function renderApp() {
     renderApp();
   };
   renderCurrent();
+  renderKeyBanner();
   if (upd.status) renderUpdateBanner();
   if (!upd.timer) pollUpdate();
 }
@@ -2510,22 +2512,43 @@ async function renderOfficerCard(view) {
       renderOfficerCard(view);
     } catch (e) { showErr(err, e.message); }
   };
-  el.querySelector("#rk_new").onclick = () => {
-    const bg = modalShell(`
-      <h2>${esc(t(me.has_recovery_key ? "recovery_key_replace" : "recovery_key_create"))}</h2>
-      <p class="muted">${esc(t(me.has_recovery_key ? "recovery_key_replace_help" : "recovery_key_help"))}</p>
-      <div id="rkp_err"></div>
-      <div class="field"><label>${esc(t("your_password"))}</label><input id="rkp_pass" type="password" autocomplete="current-password"></div>
-      <div class="row-actions"><button class="btn sec" id="rkp_cancel">${esc(t("cancel"))}</button><button class="btn" id="rkp_go">${esc(t("recovery_key_create"))}</button></div>`);
-    bg.querySelector("#rkp_cancel").onclick = () => bg.remove();
-    bg.querySelector("#rkp_go").onclick = async () => {
-      try {
-        const r = await api("POST", "/api/account/recovery-key", { password: bg.querySelector("#rkp_pass").value });
-        bg.remove();
-        recoveryKeyModal(r.username, r.recovery_key, () => renderOfficerCard(view));
-      } catch (e) { showErr(bg.querySelector("#rkp_err"), e.message); }
-    };
+  el.querySelector("#rk_new").onclick = () => recoveryKeyCreateModal(me.has_recovery_key, () => renderOfficerCard(view));
+}
+
+// asks for the password, creates the recovery key and shows it once
+function recoveryKeyCreateModal(replacing, onDone) {
+  const bg = modalShell(`
+    <h2>${esc(t(replacing ? "recovery_key_replace" : "recovery_key_create"))}</h2>
+    <p class="muted">${esc(t(replacing ? "recovery_key_replace_help" : "recovery_key_help"))}</p>
+    <div id="rkp_err"></div>
+    <div class="field"><label>${esc(t("your_password"))}</label><input id="rkp_pass" type="password" autocomplete="current-password"></div>
+    <div class="row-actions"><button class="btn sec" id="rkp_cancel">${esc(t("cancel"))}</button><button class="btn" id="rkp_go">${esc(t("recovery_key_create"))}</button></div>`);
+  bg.querySelector("#rkp_cancel").onclick = () => bg.remove();
+  bg.querySelector("#rkp_go").onclick = async () => {
+    try {
+      const r = await api("POST", "/api/account/recovery-key", { password: bg.querySelector("#rkp_pass").value });
+      bg.remove();
+      if (state.me) state.me.has_recovery_key = true;
+      renderKeyBanner();
+      recoveryKeyModal(r.username, r.recovery_key, onDone);
+    } catch (e) { showErr(bg.querySelector("#rkp_err"), e.message); }
   };
+}
+
+// Reminder on every screen until the officer has a recovery key: without one,
+// a forgotten password cannot be reset. "Later" hides it until next sign-in.
+let keyBannerHidden = false;
+function renderKeyBanner() {
+  const el = document.getElementById("keyBanner");
+  if (!el) return;
+  if (!state.me || state.me.has_recovery_key || keyBannerHidden) { el.innerHTML = ""; return; }
+  el.innerHTML = `<div class="update-banner key-banner">
+    <span class="update-icon">!</span>
+    <span class="update-msg"><strong>${esc(t("recovery_key_reminder_title"))}</strong> ${esc(t("recovery_key_reminder"))}</span>
+    <button class="btn sm" id="kb_create">${esc(t("recovery_key_create"))}</button>
+    <button class="btn sec sm" id="kb_later">${esc(t("update_later"))}</button></div>`;
+  el.querySelector("#kb_create").onclick = () => recoveryKeyCreateModal(false, () => { if (state.view.name === "settings") renderSettings(); });
+  el.querySelector("#kb_later").onclick = () => { keyBannerHidden = true; renderKeyBanner(); };
 }
 
 const HANDOVER_REASONS = ["retirement", "transfer", "promotion", "leave", "other"];
