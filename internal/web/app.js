@@ -681,6 +681,7 @@ async function renderHousehold(id) {
     <div class="toolbar" style="margin-bottom:0">
       <button class="btn sec sm" id="back">← ${esc(t("back"))}</button>
       ${id ? `<a class="btn sec sm" href="/report/household/${esc(id)}?lang=${esc(state.lang)}" target="_blank" rel="noopener">${esc(t("print_report"))}</a>` : ""}
+      ${id ? `<span class="spacer"></span><button class="btn danger-outline sm" id="h_del">🗑 ${esc(t("delete_household"))}</button>` : ""}
     </div>
     <div class="card" style="margin-top:.8rem">
       <h2>${esc(t("household_info"))}</h2>
@@ -708,9 +709,7 @@ async function renderHousehold(id) {
           <option value="1" ${String(HS.has_electricity) === "1" ? "selected" : ""}>${esc(t("yes"))}</option>
           <option value="0" ${String(HS.has_electricity) === "0" ? "selected" : ""}>${esc(t("no"))}</option></select></div>
       </div>
-      <div class="row-actions">
-        ${id ? `<button class="btn danger" id="h_del" style="margin-right:auto">${esc(t("delete_household"))}</button>` : ""}
-        <button class="btn" id="h_save">${esc(t("save"))}</button></div>
+      <div class="row-actions"><button class="btn" id="h_save">${esc(t("save"))}</button></div>
     </div>
     <div class="card" id="membersCard"></div>
     <div class="card" id="welfareCard"></div>
