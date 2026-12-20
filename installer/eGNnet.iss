@@ -79,10 +79,10 @@ RestartApplications=no
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [CustomMessages]
-english::AppIsRunning=eGNnet is open. Setup will close it before continuing.%n%nSave any work you are typing first, then click OK.
-english::AppStillRunning=eGNnet is still open. Please close it, then click Retry.
-english::NoWebView2=The Microsoft Edge WebView2 Runtime was not found on this computer.%n%nWithout it, eGNnet opens in your web browser instead of its own window. It still works.%n%nOpen the Microsoft download page now?
-english::DataKept=eGNnet has been removed.%n%nYour records, pictures and backups were kept in:%n%1%n%nInstalling eGNnet again will use them.
+english.AppIsRunning=eGNnet is open. Setup will close it before continuing.%n%nSave any work you are typing first, then click OK.
+english.AppStillRunning=eGNnet is still open. Please close it, then click Retry.
+english.NoWebView2=The Microsoft Edge WebView2 Runtime was not found on this computer.%n%nWithout it, eGNnet opens in your web browser instead of its own window. It still works.%n%nOpen the Microsoft download page now?
+english.DataKept=eGNnet has been removed.%n%nYour records, pictures and backups were kept in:%n%1%n%nInstalling eGNnet again will use them.
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
