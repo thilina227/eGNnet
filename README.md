@@ -57,7 +57,8 @@ dashboard.
 ```
 *.go                     Go backend (package main), one file per module: households, members,
                          assets, filter, reports, documents, inventory, diary, transfers,
-                         issues, logs, backups, updater, Windows/other UI shells
+                         officers/handover, issues, logs, backups, restore, updater,
+                         Windows/other UI shells
 internal/db/             schema.sql, seed.sql, lookup_updates.sql, divisions.sql, gn_numbers.csv
 internal/web/            embedded UI: index.html, app.js, styles.css, i18n/{en,si,ta}.json
 installer/               Inno Setup script, build and install-test scripts
@@ -65,7 +66,7 @@ tools/                   genwinres (Windows icon/version resources), gnnumbers (
 docs/                    technical documentation
 ```
 
-- **Database:** SQLite via `modernc.org/sqlite` (pure Go, no CGO, no DLL). 44 tables; UUID keys,
+- **Database:** SQLite via `modernc.org/sqlite` (pure Go, no CGO, no DLL). 45 tables; UUID keys,
   `created_at` / `updated_at` / `deleted_at` (soft delete) and an `audit_log`.
 - **Reference data:** the full national hierarchy (9 provinces, 25 districts, 340 DS divisions,
   14,020 GN divisions with traditional GN numbers) and 239 coded options, all in English,
@@ -73,8 +74,8 @@ docs/                    technical documentation
 - **Features:** households with housing, members (photos, special categories, employment,
   pensions), welfare, land, assets and economy; criteria filter with CSV / printable export;
   printable reports; document reports register; office inventory (stock and fixed assets); work
-  diary; work transfers; multiple GN divisions per officer; issue reporting; daily backups;
-  in-app updates.
+  diary; work transfers; multiple GN divisions per officer; officer handover; password change
+  and recovery key; issue reporting; daily backups and restore; in-app updates.
 
 See [docs/architecture.md](docs/architecture.md), [docs/database.md](docs/database.md) and
 [docs/tech-stack.md](docs/tech-stack.md) for the details.
