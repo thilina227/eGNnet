@@ -1,7 +1,7 @@
 # eGNnet — Tech stack
 
 _Technical reference: what eGNnet is built with, why, and how to build, test and release it.
-Describes the code as built (v0.4.x)._
+Describes the code as built (v0.4.3)._
 
 Related documents: [Architecture](architecture.md) · [Database design](database.md)
 
@@ -79,7 +79,7 @@ Tamil, be reusable for any GN division, and be ready for a future central tier.
 │   └── test-install.ps1                       Install / launch / upgrade / uninstall test
 ├── .github/workflows/                         build.yml, prerelease.yml, release.yml
 ├── docs/                                      Technical documentation (this folder)
-├── VERSION                                    Base version, e.g. 0.4.2
+├── VERSION                                    Base version, e.g. 0.4.3
 └── go.mod, go.sum
 ```
 
@@ -123,9 +123,9 @@ go vet ./...
 go test ./...
 ```
 
-The test suite (12 test files, about 20 test functions plus subtests) opens real SQLite
+The test suite (13 test files, 25 test functions plus subtests) opens real SQLite
 databases in temp folders and calls handlers through `httptest`. It covers division management,
-household delete, the criteria filter, income brackets, employment/welfare fields, document
+officer accounts, password recovery, handover and restore, household delete, the criteria filter, income brackets, employment/welfare fields, document
 reports, inventory assets, backups and retention, the updater (against a fake GitHub API),
 division-data migration, GN numbers, and query plans (`search_index_test.go`).
 
@@ -143,9 +143,9 @@ Because there is no CGO, every target cross-compiles from any host.
 CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o egnnet .
 
 # Windows GUI build (app window, no console)
-go run ./tools/genwinres -version 0.4.2 -ico dist/eGNnet.ico   # refresh icon/version resources
+go run ./tools/genwinres -version 0.4.3 -ico dist/eGNnet.ico   # refresh icon/version resources
 CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath \
-  -ldflags "-s -w -H=windowsgui -X main.appEnv=dev -X main.version=0.4.2-dev -X main.commit=$(git rev-parse --short HEAD)" \
+  -ldflags "-s -w -H=windowsgui -X main.appEnv=dev -X main.version=0.4.3-dev -X main.commit=$(git rev-parse --short HEAD)" \
   -o eGNnet.exe .
 ```
 
@@ -172,7 +172,8 @@ installer\test-install.ps1       # optional: install, shortcuts, launch, upgrade
 Installer facts: per-user install to `%LOCALAPPDATA%\Programs\eGNnet` with no admin rights
 (`PrivilegesRequired=lowest`), so the in-app updater can replace the exe; Start-menu shortcut and
 optional desktop shortcut; uninstaller in Windows Settings → Apps; closes a running eGNnet before
-upgrading or uninstalling; warns if WebView2 is missing; never touches the app-data folder. The
+upgrading or uninstalling and waits (up to 15 s) for the process to exit so the exe can be
+replaced; warns if WebView2 is missing; never touches the app-data folder. The
 `AppId` in `eGNnet.iss` identifies the product for upgrades and must never change.
 
 ---
