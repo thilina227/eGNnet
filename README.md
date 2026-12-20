@@ -10,7 +10,7 @@ A trilingual (English / Sinhala / Tamil-ready) household records system for Sri 
 Grama Niladhari divisions. Single self-contained executable with an embedded web server and
 an embedded SQLite database — no separate web or database server, no runtime to install.
 
-This is **v0.1**, a working vertical slice. See _Status_ below for what's implemented.
+Technical documentation (architecture, database design, tech stack) is in [`docs/`](docs/README.md).
 
 ## Run it
 
@@ -55,37 +55,29 @@ dashboard.
 ## What's inside
 
 ```
-main.go              entry point, flags, app-data folder, browser launch
-server.go            routes, static UI, session middleware
-auth.go              first-run setup, login/logout, sessions (bcrypt)
-handlers.go          hierarchy, lookups, stats, household list/search/CRUD
-members_welfare.go   members, member flags, welfare enrolments, i18n endpoint
-db.go                SQLite open/migrate/seed, UUIDs, audit log
-buildinfo.go         build-time env/version/commit; GET /api/version
-internal/db/schema.sql   full schema (~34 tables)
-internal/db/seed.sql     admin hierarchy + 200+ lookup options (EN+Sinhala) + welfare programs
+*.go                     Go backend (package main), one file per module: households, members,
+                         assets, filter, reports, documents, inventory, diary, transfers,
+                         issues, logs, backups, updater, Windows/other UI shells
+internal/db/             schema.sql, seed.sql, lookup_updates.sql, divisions.sql, gn_numbers.csv
 internal/web/            embedded UI: index.html, app.js, styles.css, i18n/{en,si,ta}.json
+installer/               Inno Setup script, build and install-test scripts
+tools/                   genwinres (Windows icon/version resources), gnnumbers (GN number table)
+docs/                    technical documentation
 ```
 
-- **Database:** SQLite via `modernc.org/sqlite` (pure Go — no CGO, no DLL).
-- **Keys:** UUID primary keys; every table carries `created_at` / `updated_at` / `deleted_at`
-  (soft delete). An `audit_log` records every change — the foundation for the future central sync.
-- **Localisation:** coded option lists live in `lookup_option` with `name_en` / `name_si` /
-  `name_ta`; UI chrome is in `internal/web/i18n/*.json`. Tamil columns/files are present and empty,
-  ready to fill.
-- **Multi-division:** officers are linked to divisions through `officer_assignment`, so one officer
-  can hold several current assignments.
+- **Database:** SQLite via `modernc.org/sqlite` (pure Go, no CGO, no DLL). 44 tables; UUID keys,
+  `created_at` / `updated_at` / `deleted_at` (soft delete) and an `audit_log`.
+- **Reference data:** the full national hierarchy (9 provinces, 25 districts, 340 DS divisions,
+  14,020 GN divisions with traditional GN numbers) and 239 coded options, all in English,
+  Sinhala and Tamil.
+- **Features:** households with housing, members (photos, special categories, employment,
+  pensions), welfare, land, assets and economy; criteria filter with CSV / printable export;
+  printable reports; document reports register; office inventory (stock and fixed assets); work
+  diary; work transfers; multiple GN divisions per officer; issue reporting; daily backups;
+  in-app updates.
 
-## Status (v0.1)
-
-Implemented end-to-end: first-run setup, login, dashboard, household list + multi-criteria search,
-household + housing capture, members (with special-category flags), welfare enrolments, and the
-English/Sinhala language switch.
-
-Schema and seed data cover the **whole** household form (land, crops, livestock, appliances,
-vehicles, equipment, permits, income/expenses, state aid). The data-entry **screens** for those
-asset/economy sections are the next iteration — the tables, APIs pattern and lookups are already in
-place.
+See [docs/architecture.md](docs/architecture.md), [docs/database.md](docs/database.md) and
+[docs/tech-stack.md](docs/tech-stack.md) for the details.
 
 ## Packaging for Windows
 
