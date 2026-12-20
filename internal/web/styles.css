@@ -196,6 +196,10 @@ tr.muted td{color:var(--fg-soft);opacity:.75}
 /* app updates: banner under the header + Settings card */
 #updateBanner{max-width:1200px;margin:0 auto;padding:0 1.1rem}
 #updateBanner:empty{display:none}
+#keyBanner{max-width:1200px;margin:0 auto;padding:0 1.1rem}
+#keyBanner:empty{display:none}
+.update-banner.key-banner{background:#fff4e5;border-color:#f0c27a}
+.update-banner.key-banner .update-icon{color:#8a4b00}
 .update-banner{display:flex;align-items:center;gap:.7rem;flex-wrap:wrap;margin-top:.9rem;
   padding:.65rem 1rem;border-radius:var(--radius);background:rgba(15,110,99,.1);border:1px solid rgba(15,110,99,.35);font-size:.92rem}
 .update-banner.update-ready{background:rgba(47,125,79,.12);border-color:rgba(47,125,79,.45)}

@@ -116,8 +116,14 @@ func TestPasswordChangeAndRecoveryReset(t *testing.T) {
 	if me := a.call(200, "GET", "/api/officer/me", nil); me["has_recovery_key"] != false {
 		t.Fatalf("no key expected: %v", me)
 	}
+	if me := a.call(200, "GET", "/api/me", nil); me["has_recovery_key"] != false {
+		t.Fatalf("/api/me should say no key (drives the reminder): %v", me)
+	}
 	a.call(403, "POST", "/api/account/recovery-key", map[string]any{"password": "secret"})
 	key := a.call(200, "POST", "/api/account/recovery-key", map[string]any{"password": "newpass"})["recovery_key"].(string)
+	if me := a.call(200, "GET", "/api/me", nil); me["has_recovery_key"] != true {
+		t.Fatalf("/api/me after creating a key: %v", me)
+	}
 	if len(key) != 19 {
 		t.Fatalf("key format: %q", key)
 	}

@@ -174,11 +174,14 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var lang, officer string
-	_ = s.db.QueryRow(`SELECT u.language_pref, COALESCE(o.full_name,'') FROM app_user u
-		LEFT JOIN officer o ON o.id=u.officer_id WHERE u.id=?`, sess.userID).Scan(&lang, &officer)
+	var hasKey int
+	_ = s.db.QueryRow(`SELECT u.language_pref, COALESCE(o.full_name,''),
+		CASE WHEN COALESCE(u.recovery_hash,'')='' THEN 0 ELSE 1 END FROM app_user u
+		LEFT JOIN officer o ON o.id=u.officer_id WHERE u.id=?`, sess.userID).Scan(&lang, &officer, &hasKey)
 	writeJSON(w, 200, map[string]any{
 		"username": sess.username, "role": sess.role, "language": lang, "officer_name": officer,
 		"active_division": sess.activeDivision,
+		"has_recovery_key": hasKey == 1, // the UI reminds the officer to create one until they do
 	})
 }
 
