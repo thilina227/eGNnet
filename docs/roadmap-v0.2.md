@@ -1,5 +1,8 @@
 # eGNnet — v0.2 roadmap
 
+> **Status: delivered (historical).** All seven modules below shipped in v0.2. For the current
+> design see [architecture.md](architecture.md) and [database.md](database.md).
+
 Planned work after v0.1. Each item below is a **distinct module**, shipped as its own PR into `dev`.
 Driven by (a) the official GN household form and (b) a feature comparison against the original
 Java/MySQL app — see [`architecture.md`](architecture.md). Items marked _(gap)_ existed in the old

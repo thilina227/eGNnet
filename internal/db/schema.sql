@@ -622,6 +622,33 @@ CREATE TABLE IF NOT EXISTS work_transfer (
 );
 CREATE INDEX IF NOT EXISTS ix_transfer_div ON work_transfer(gn_division_id, transfer_date);
 
+-- Officer handover register: one row per handover of GN divisions from one
+-- officer to another (retirement, transfer, ...). Both officers tick the
+-- acceptance statements; the codes they accepted are kept with the time.
+-- The postings themselves are in officer_assignment (end/start dates), and a
+-- completed work_transfer row is added per division.
+CREATE TABLE IF NOT EXISTS officer_handover (
+  id               TEXT PRIMARY KEY,
+  handover_date    TEXT NOT NULL,
+  from_officer_id  TEXT REFERENCES officer(id),
+  from_officer     TEXT NOT NULL,
+  to_officer_id    TEXT REFERENCES officer(id),
+  to_officer       TEXT NOT NULL,
+  to_username      TEXT,
+  reason           TEXT NOT NULL,   -- retirement | transfer | promotion | leave | other
+  reason_detail    TEXT,
+  note             TEXT,
+  division_ids     TEXT NOT NULL,   -- JSON array of gn_division ids
+  division_names   TEXT,            -- for display, as they were named at handover
+  full_handover    INTEGER NOT NULL DEFAULT 0, -- 1 = all the outgoing officer's divisions
+  outgoing_accepted TEXT NOT NULL,  -- JSON array of accepted statement codes
+  incoming_accepted TEXT NOT NULL,
+  accepted_at      TEXT NOT NULL,
+  user_id          TEXT,            -- the outgoing officer's login, who recorded it
+  created_at       TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_handover_date ON officer_handover(handover_date);
+
 -- ---------- Document reports ----------
 -- The register of documents the GN officer issues or certifies for people:
 -- character certificates, residence certificates, NIC applications, income

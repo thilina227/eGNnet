@@ -165,6 +165,8 @@ function renderSetup() {
   <div class="center-wrap"><div class="panel wide">
     <h1>${esc(t("setup_title"))}</h1>
     <p class="sub">${esc(t("setup_intro"))}</p>
+    <div class="restore-banner"><div><strong>${esc(t("restore_setup_title"))}</strong><br><span class="muted">${esc(t("restore_setup_banner"))}</span></div>
+      <button class="btn sec" id="s_restore">${esc(t("restore_backup"))}</button></div>
     <div id="setupErr"></div>
     <h3 style="color:var(--accent)">${esc(t("officer_details"))}</h3>
     <div class="grid g2">
@@ -189,6 +191,7 @@ function renderSetup() {
     <div class="row-actions"><button class="btn" id="s_finish">${esc(t("finish_setup"))}</button></div>
   </div></div>`;
 
+  root.querySelector("#s_restore").onclick = () => restoreModal(false);
   const chosen = []; // {id,label}
   const gn = wireDivisionCascade(root, "s");
 
@@ -248,8 +251,10 @@ function renderLogin() {
     <div id="loginErr"></div>
     <div class="field"><label>${esc(t("username"))}</label><input id="l_user" autocomplete="username"></div>
     <div class="field"><label>${esc(t("password"))}</label><input id="l_pass" type="password" autocomplete="current-password"></div>
-    <div class="row-actions"><button class="btn" id="l_go">${esc(t("login"))}</button></div>
+    <div class="row-actions"><a href="#" class="muted" id="l_forgot" style="margin-right:auto;align-self:center">${esc(t("forgot_password"))}</a>
+      <button class="btn" id="l_go">${esc(t("login"))}</button></div>
   </div></div>`;
+  root.querySelector("#l_forgot").onclick = e => { e.preventDefault(); passwordResetModal(); };
   const go = async () => {
     try {
       await api("POST", "/api/login", { username: val("#l_user"), password: val("#l_pass") });
@@ -285,6 +290,7 @@ function renderApp() {
     </div>
   </div></header>
   <div id="updateBanner"></div>
+  <div id="keyBanner"></div>
   <main id="view"></main>`;
 
   root.querySelectorAll("[data-nav]").forEach(a => a.onclick = e => { e.preventDefault(); state.view = { name: a.dataset.nav }; renderCurrent(); });
@@ -297,6 +303,7 @@ function renderApp() {
     renderApp();
   };
   renderCurrent();
+  renderKeyBanner();
   if (upd.status) renderUpdateBanner();
   if (!upd.timer) pollUpdate();
 }
@@ -1193,6 +1200,8 @@ async function renderSettings() {
       <div class="stat"><div class="n">${(cfg.archives || []).length}</div><div class="l">${esc(t("archived_files"))}</div></div>
     </div>
     <div class="card" id="myDivisionsCard"></div>
+    <div class="card" id="officerCard"></div>
+    <div class="card" id="handoverCard"></div>
     <div class="card" id="updateCard"></div>
     <div class="card" id="issuesCard"></div>
     <div class="card" id="backupsCard"></div>
@@ -1240,6 +1249,8 @@ async function renderSettings() {
   view.querySelector("#f_q").oninput = e => { logFilter.q = e.target.value; clearTimeout(deb); deb = setTimeout(reload, 250); };
   loadLogTable(view);
   renderMyDivisionsCard(view);
+  renderOfficerCard(view);
+  renderHandoverCard(view);
   renderUpdateCard(view);
   pollUpdate();
   renderIssuesCard(view);
@@ -1278,6 +1289,7 @@ async function renderBackupsCard(view) {
       <div class="field"><label>${esc(t("backup_keep_monthly_n"))}</label><input id="bk_m" type="number" min="0" max="365" value="${esc(c.keep_monthly)}"></div>
       <button class="btn" id="bk_save">${esc(t("save"))}</button>
       <button class="btn sec" id="bk_run" ${st.running ? "disabled" : ""}>${esc(t("backup_now"))}</button>
+      <button class="btn sec" id="bk_restore">${esc(t("restore_backup"))}</button>
     </div>
     ${statusLine}
     <h3>${esc(t("backup_files"))} · ${d.backups.length} · ${esc(fmtBytes(d.total_bytes))}</h3>
@@ -1290,6 +1302,7 @@ async function renderBackupsCard(view) {
         <td style="text-align:right"><a class="btn sec sm" href="/api/admin/backups/${encodeURIComponent(b.name)}">${esc(t("download"))}</a></td></tr>`).join("")
       : `<tr><td colspan="5" class="empty">${esc(t("backup_none"))}</td></tr>`}</tbody></table>`;
 
+  card.querySelector("#bk_restore").onclick = () => restoreModal(true);
   card.querySelector("#bk_save").onclick = async () => {
     try {
       await api("PUT", "/api/admin/backup-config", {
@@ -2347,3 +2360,344 @@ function documentModal(d) {
 }
 
 boot();
+
+// ---------- officer account, password recovery, handover, restore ----------
+// officers.go / restore.go. The records belong to the GN division: a handover
+// moves divisions to the next officer and gives them their own login.
+
+function modalShell(html, cls) {
+  const bg = document.createElement("div");
+  bg.className = "modal-bg";
+  bg.innerHTML = `<div class="modal ${cls || ""}">${html}</div>`;
+  document.body.appendChild(bg);
+  return bg;
+}
+function showErr(el, msg) { el.innerHTML = msg ? `<div class="err">${esc(msg)}</div>` : ""; if (msg) el.scrollIntoView({ behavior: "smooth", block: "center" }); }
+
+// shows a recovery key once, to write down or print and hand to the DS office
+function recoveryKeyModal(username, key, onClose) {
+  const bg = modalShell(`
+    <h2>${esc(t("recovery_key"))}</h2>
+    <p class="muted">${esc(t("recovery_key_show_help"))}</p>
+    <div class="key-box"><div><small class="muted">${esc(t("username"))}</small><br><strong>${esc(username)}</strong></div>
+      <div><small class="muted">${esc(t("recovery_key"))}</small><br><code class="key">${esc(key)}</code></div></div>
+    <p class="muted" style="font-size:.85rem">${esc(t("recovery_key_once"))}</p>
+    <div class="row-actions"><button class="btn sec" id="rk_copy">${esc(t("copy"))}</button>
+      <button class="btn sec" id="rk_print">${esc(t("print_report"))}</button>
+      <button class="btn" id="rk_done">${esc(t("recovery_key_written"))}</button></div>`);
+  bg.querySelector("#rk_copy").onclick = async () => toast((await copyText(username + "  " + key)) ? t("issue_copied") : t("issue_copy_failed"));
+  bg.querySelector("#rk_print").onclick = () => {
+    const w = window.open("", "_blank");
+    if (!w) return;
+    w.document.write(`<!doctype html><meta charset="utf-8"><title>${esc(t("recovery_key"))}</title>
+      <body style="font-family:system-ui,'Noto Sans Sinhala','Noto Sans Tamil',sans-serif;padding:40px">
+      <h2>eGNnet · ${esc(t("recovery_key"))}</h2><p>${esc(t("recovery_key_show_help"))}</p>
+      <p>${esc(t("username"))}: <b>${esc(username)}</b></p><p style="font-size:1.6rem;font-family:monospace;letter-spacing:.1em">${esc(key)}</p>
+      <p>${esc(t("date"))}: ${new Date().toISOString().slice(0, 10)}</p><script>window.print()<\/script></body>`);
+    w.document.close();
+  };
+  bg.querySelector("#rk_done").onclick = () => { bg.remove(); if (onClose) onClose(); };
+}
+
+// "Forgot password?" on the sign-in screen
+function passwordResetModal() {
+  const bg = modalShell(`
+    <h2>${esc(t("forgot_password"))}</h2>
+    <p class="muted">${esc(t("forgot_password_help"))}</p>
+    <div id="pr_err"></div>
+    <div class="field"><label>${esc(t("username"))}</label><input id="pr_user" autocomplete="username"></div>
+    <div class="field"><label>${esc(t("recovery_key"))}</label><input id="pr_key" placeholder="XXXX-XXXX-XXXX-XXXX" autocomplete="off"></div>
+    <div class="grid g2">
+      <div class="field"><label>${esc(t("new_password"))}</label><input id="pr_p1" type="password" autocomplete="new-password"></div>
+      <div class="field"><label>${esc(t("confirm_password"))}</label><input id="pr_p2" type="password" autocomplete="new-password"></div></div>
+    <div class="row-actions"><button class="btn sec" id="pr_cancel">${esc(t("cancel"))}</button><button class="btn" id="pr_go">${esc(t("reset_password"))}</button></div>`);
+  const v = s => bg.querySelector(s).value;
+  bg.querySelector("#pr_cancel").onclick = () => bg.remove();
+  bg.querySelector("#pr_go").onclick = async () => {
+    const err = bg.querySelector("#pr_err");
+    if (v("#pr_p1") !== v("#pr_p2")) return showErr(err, t("passwords_dont_match"));
+    try {
+      await api("POST", "/api/password-reset", { username: v("#pr_user").trim(), recovery_key: v("#pr_key"), new_password: v("#pr_p1") });
+      bg.remove();
+      toast(t("password_reset_done"));
+    } catch (e) { showErr(err, e.message); }
+  };
+}
+
+// uploads a backup .zip; adminPassword set = restore from Settings (replaces data)
+async function uploadRestore(file, adminPassword) {
+  const headers = { "Content-Type": "application/zip" };
+  if (adminPassword !== undefined) headers["X-Confirm-Password"] = adminPassword;
+  const res = await fetch(adminPassword !== undefined ? "/api/admin/restore" : "/api/restore", { method: "POST", headers, body: file });
+  let data = null;
+  try { data = await res.json(); } catch (e) {}
+  if (!res.ok) throw new Error((data && data.error) || res.statusText);
+  return data;
+}
+
+// restore dialog: on the first-run screen (fresh PC) or in Settings → Backups
+function restoreModal(fromSettings) {
+  const bg = modalShell(`
+    <h2>${esc(t("restore_backup"))}</h2>
+    <p class="muted">${esc(t(fromSettings ? "restore_settings_help" : "restore_setup_help"))}</p>
+    ${fromSettings ? `<div class="err" style="background:#fff4e5;color:#8a4b00">${esc(t("restore_settings_warning"))}</div>` : ""}
+    <div id="rs_err"></div>
+    <div class="field"><label>${esc(t("restore_file"))}</label><input id="rs_file" type="file" accept=".zip,application/zip"></div>
+    ${fromSettings ? `<div class="field"><label>${esc(t("your_password"))}</label><input id="rs_pass" type="password" autocomplete="current-password"></div>` : ""}
+    <p class="muted" id="rs_busy" style="display:none">${esc(t("restore_running"))}</p>
+    <div class="row-actions"><button class="btn sec" id="rs_cancel">${esc(t("cancel"))}</button><button class="btn" id="rs_go">${esc(t("restore_backup"))}</button></div>`);
+  bg.querySelector("#rs_cancel").onclick = () => bg.remove();
+  bg.querySelector("#rs_go").onclick = async () => {
+    const err = bg.querySelector("#rs_err");
+    const file = bg.querySelector("#rs_file").files[0];
+    if (!file) return showErr(err, t("restore_pick_file"));
+    if (fromSettings && !confirm(t("restore_confirm"))) return;
+    const go = bg.querySelector("#rs_go");
+    go.disabled = true; bg.querySelector("#rs_busy").style.display = "";
+    try {
+      const r = await uploadRestore(file, fromSettings ? bg.querySelector("#rs_pass").value : undefined);
+      bg.remove();
+      alert(t("restore_done").replace("{n}", r.households));
+      location.reload();
+    } catch (e) { go.disabled = false; bg.querySelector("#rs_busy").style.display = "none"; showErr(err, e.message); }
+  };
+}
+
+// Settings → Officer and sign-in
+async function renderOfficerCard(view) {
+  const el = view.querySelector("#officerCard");
+  if (!el) return;
+  let me;
+  try { me = await api("GET", "/api/officer/me"); } catch (e) { el.innerHTML = ""; return; }
+  el.innerHTML = `
+    <h2>${esc(t("officer_signin"))}</h2>
+    <p class="muted">${esc(t("officer_signin_help"))}</p>
+    <div id="of_err"></div>
+    <div class="grid g2">
+      <div class="field"><label>${esc(t("officer_name"))} *</label><input id="of_name" value="${esc(me.full_name)}"></div>
+      <div class="field"><label>${esc(t("nic"))}</label><input id="of_nic" value="${esc(me.nic)}"></div>
+      <div class="field"><label>${esc(t("contact"))}</label><input id="of_contact" value="${esc(me.contact)}"></div>
+      <div class="field"><label>${esc(t("email"))}</label><input id="of_email" value="${esc(me.email)}"></div>
+    </div>
+    <div class="row-actions" style="justify-content:flex-start"><button class="btn" id="of_save">${esc(t("save"))}</button></div>
+    <h3>${esc(t("change_password"))}</h3>
+    <div class="grid g3">
+      <div class="field"><label>${esc(t("current_password"))}</label><input id="pw_cur" type="password" autocomplete="current-password"></div>
+      <div class="field"><label>${esc(t("new_password"))}</label><input id="pw_new" type="password" autocomplete="new-password"></div>
+      <div class="field"><label>${esc(t("confirm_password"))}</label><input id="pw_new2" type="password" autocomplete="new-password"></div>
+    </div>
+    <div class="row-actions" style="justify-content:flex-start"><button class="btn sec" id="pw_save">${esc(t("change_password"))}</button>
+      ${me.password_changed_at ? `<span class="muted" style="align-self:center">${esc(t("password_changed_on"))} ${esc(fmtTime(me.password_changed_at).slice(0, 10))}</span>` : ""}</div>
+    <h3>${esc(t("recovery_key"))}</h3>
+    <p class="muted">${esc(t("recovery_key_help"))}</p>
+    <p>${me.has_recovery_key
+      ? `<span class="badge badge-info">${esc(t("recovery_key_set"))}</span> <span class="muted">${esc(fmtTime(me.recovery_created_at).slice(0, 10))}</span>`
+      : `<span class="badge badge-warn">${esc(t("recovery_key_none"))}</span>`}</p>
+    <div class="row-actions" style="justify-content:flex-start"><button class="btn sec" id="rk_new">${esc(t(me.has_recovery_key ? "recovery_key_replace" : "recovery_key_create"))}</button></div>`;
+  const v = s => el.querySelector(s).value;
+  const err = el.querySelector("#of_err");
+  el.querySelector("#of_save").onclick = async () => {
+    try {
+      await api("PUT", "/api/officer/me", { full_name: v("#of_name").trim(), nic: v("#of_nic"), contact: v("#of_contact"), email: v("#of_email") });
+      state.me = await api("GET", "/api/me");
+      toast(t("saved"));
+      renderApp();
+    } catch (e) { showErr(err, e.message); }
+  };
+  el.querySelector("#pw_save").onclick = async () => {
+    if (v("#pw_new") !== v("#pw_new2")) return showErr(err, t("passwords_dont_match"));
+    try {
+      await api("POST", "/api/account/password", { current_password: v("#pw_cur"), new_password: v("#pw_new") });
+      toast(t("password_changed"));
+      renderOfficerCard(view);
+    } catch (e) { showErr(err, e.message); }
+  };
+  el.querySelector("#rk_new").onclick = () => recoveryKeyCreateModal(me.has_recovery_key, () => renderOfficerCard(view));
+}
+
+// asks for the password, creates the recovery key and shows it once
+function recoveryKeyCreateModal(replacing, onDone) {
+  const bg = modalShell(`
+    <h2>${esc(t(replacing ? "recovery_key_replace" : "recovery_key_create"))}</h2>
+    <p class="muted">${esc(t(replacing ? "recovery_key_replace_help" : "recovery_key_help"))}</p>
+    <div id="rkp_err"></div>
+    <div class="field"><label>${esc(t("your_password"))}</label><input id="rkp_pass" type="password" autocomplete="current-password"></div>
+    <div class="row-actions"><button class="btn sec" id="rkp_cancel">${esc(t("cancel"))}</button><button class="btn" id="rkp_go">${esc(t("recovery_key_create"))}</button></div>`);
+  bg.querySelector("#rkp_cancel").onclick = () => bg.remove();
+  bg.querySelector("#rkp_go").onclick = async () => {
+    try {
+      const r = await api("POST", "/api/account/recovery-key", { password: bg.querySelector("#rkp_pass").value });
+      bg.remove();
+      if (state.me) state.me.has_recovery_key = true;
+      renderKeyBanner();
+      recoveryKeyModal(r.username, r.recovery_key, onDone);
+    } catch (e) { showErr(bg.querySelector("#rkp_err"), e.message); }
+  };
+}
+
+// Reminder on every screen until the officer has a recovery key: without one,
+// a forgotten password cannot be reset. "Later" hides it until next sign-in.
+let keyBannerHidden = false;
+function renderKeyBanner() {
+  const el = document.getElementById("keyBanner");
+  if (!el) return;
+  if (!state.me || state.me.has_recovery_key || keyBannerHidden) { el.innerHTML = ""; return; }
+  el.innerHTML = `<div class="update-banner key-banner">
+    <span class="update-icon">!</span>
+    <span class="update-msg"><strong>${esc(t("recovery_key_reminder_title"))}</strong> ${esc(t("recovery_key_reminder"))}</span>
+    <button class="btn sm" id="kb_create">${esc(t("recovery_key_create"))}</button>
+    <button class="btn sec sm" id="kb_later">${esc(t("update_later"))}</button></div>`;
+  el.querySelector("#kb_create").onclick = () => recoveryKeyCreateModal(false, () => { if (state.view.name === "settings") renderSettings(); });
+  el.querySelector("#kb_later").onclick = () => { keyBannerHidden = true; renderKeyBanner(); };
+}
+
+const HANDOVER_REASONS = ["retirement", "transfer", "promotion", "leave", "other"];
+const HANDOVER_OUT_ACKS = ["out_records", "out_assets", "out_pending", "out_access"];
+const HANDOVER_IN_ACKS = ["in_records", "in_assets", "in_pending", "in_responsibility"];
+
+// Settings → Officer handover: start a handover, see who held each division, and past handovers
+async function renderHandoverCard(view) {
+  const el = view.querySelector("#handoverCard");
+  if (!el) return;
+  const [hist, reg] = await Promise.all([
+    api("GET", "/api/handover/history").catch(() => []),
+    api("GET", "/api/handover/register").catch(() => []),
+  ]);
+  const day = s => (s || "").slice(0, 10);
+  const divName = r => (r.gn_no ? r.gn_no + " · " : "") + (r["name_" + state.lang] || r.name_en);
+  el.innerHTML = `
+    <div class="section-sub"><h2>${esc(t("officer_handover"))}</h2><button class="btn" id="ho_start">${esc(t("handover_start"))}</button></div>
+    <p class="muted">${esc(t("officer_handover_help"))}</p>
+    <h3>${esc(t("handover_register"))}</h3>
+    <table><thead><tr><th>${esc(t("date"))}</th><th>${esc(t("handover_outgoing"))} → ${esc(t("handover_incoming"))}</th>
+      <th>${esc(t("handover_reason"))}</th><th>${esc(t("handover_divisions"))}</th><th></th></tr></thead>
+    <tbody>${reg.length ? reg.map(h => `<tr>
+      <td style="white-space:nowrap">${esc(h.handover_date)}</td><td>${esc(h.from_officer)} → <strong>${esc(h.to_officer)}</strong></td>
+      <td>${esc(t("handover_reason_" + h.reason))}${h.reason_detail ? `<br><small class="muted">${esc(h.reason_detail)}</small>` : ""}</td>
+      <td>${esc(h.division_names)}</td>
+      <td style="text-align:right;white-space:nowrap"><a class="btn sec sm" href="/report/handover/${esc(h.id)}?lang=${esc(state.lang)}" target="_blank" rel="noopener">${esc(t("print_report"))}</a></td></tr>`).join("")
+      : `<tr><td colspan="5" class="empty">${esc(t("handover_none"))}</td></tr>`}</tbody></table>
+    <h3>${esc(t("posting_history"))}</h3>
+    <table><thead><tr><th>${esc(t("gn_division"))}</th><th>${esc(t("officer"))}</th><th>${esc(t("from_date"))}</th><th>${esc(t("to_date"))}</th></tr></thead>
+    <tbody>${hist.map(r => `<tr><td>${esc(divName(r))}</td><td>${esc(r.full_name)}</td><td>${esc(day(r.start_date))}</td>
+      <td>${r.is_current ? `<span class="badge badge-info">${esc(t("current"))}</span>` : esc(day(r.end_date))}</td></tr>`).join("")}</tbody></table>`;
+  el.querySelector("#ho_start").onclick = () => handoverModal(view);
+}
+
+async function handoverModal(view) {
+  const others = await api("GET", "/api/handover/officers").catch(() => []);
+  const today = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+  const ack = (code, group) => `<label class="check"><input type="checkbox" data-ack="${group}" value="${code}"> ${esc(t("handover_ack_" + code))}</label>`;
+  const bg = modalShell(`
+    <h2>${esc(t("officer_handover"))}</h2>
+    <p class="muted">${esc(t("handover_intro"))}</p>
+    <div id="ho_err"></div>
+    <h3>1. ${esc(t("handover_step_divisions"))}</h3>
+    ${state.myDivisions.map(d => `<label class="check"><input type="checkbox" class="ho-div" value="${esc(d.id)}" checked> ${esc(divLabel(d))}</label>`).join("")}
+    <p class="muted" id="ho_all_note" style="font-size:.85rem">${esc(t("handover_all_note"))}</p>
+    <h3>2. ${esc(t("handover_step_reason"))}</h3>
+    <div class="grid g3">
+      <div class="field"><label>${esc(t("handover_date"))} *</label><input id="ho_date" type="date" value="${today}" max="${today}"></div>
+      <div class="field"><label>${esc(t("handover_reason"))} *</label><select id="ho_reason"><option value="">${esc(t("none_selected"))}</option>
+        ${HANDOVER_REASONS.map(r => `<option value="${r}">${esc(t("handover_reason_" + r))}</option>`).join("")}</select></div>
+      <div class="field"><label>${esc(t("handover_reason_detail"))}</label><input id="ho_detail" placeholder="${esc(t("handover_reason_detail_ph"))}"></div>
+    </div>
+    <div class="field"><label>${esc(t("handover_note"))}</label><textarea id="ho_note" rows="3" placeholder="${esc(t("handover_note_ph"))}"></textarea></div>
+    <h3>3. ${esc(t("handover_step_incoming"))}</h3>
+    <div class="toolbar">
+      <label class="check"><input type="radio" name="ho_kind" value="new" checked> ${esc(t("handover_new_officer"))}</label>
+      ${others.length ? `<label class="check"><input type="radio" name="ho_kind" value="existing"> ${esc(t("handover_existing_officer"))}</label>` : ""}
+    </div>
+    <div id="ho_new">
+      <div class="grid g2">
+        <div class="field"><label>${esc(t("officer_name"))} *</label><input id="hn_name"></div>
+        <div class="field"><label>${esc(t("nic"))}</label><input id="hn_nic"></div>
+        <div class="field"><label>${esc(t("contact"))}</label><input id="hn_contact"></div>
+        <div class="field"><label>${esc(t("email"))}</label><input id="hn_email"></div>
+        <div class="field"><label>${esc(t("username"))} *</label><input id="hn_user" autocomplete="off"></div>
+        <div class="field"><label>${esc(t("password"))} *</label><input id="hn_pass" type="password" autocomplete="new-password"></div>
+        <div class="field"><label>${esc(t("confirm_password"))} *</label><input id="hn_pass2" type="password" autocomplete="new-password"></div>
+      </div>
+      <p class="muted" style="font-size:.85rem">${esc(t("handover_new_password_note"))}</p>
+    </div>
+    <div id="ho_exist" style="display:none">
+      <div class="grid g2">
+        <div class="field"><label>${esc(t("officer"))}</label><select id="he_user">
+          ${others.map(o => `<option value="${esc(o.user_id)}">${esc(o.full_name)} (${esc(o.username)})${o.is_active ? "" : " · " + esc(t("login_off"))}</option>`).join("")}</select></div>
+        <div class="field"><label>${esc(t("handover_incoming_password"))}</label><input id="he_pass" type="password" autocomplete="off"></div>
+      </div>
+    </div>
+    <h3>4. ${esc(t("handover_outgoing_accepts"))}</h3>
+    <p class="muted" style="font-size:.85rem"><strong>${esc(state.me.officer_name || state.me.username)}</strong></p>
+    ${HANDOVER_OUT_ACKS.map(c => ack(c, "out")).join("")}
+    <div class="field" style="margin-top:.6rem;max-width:320px"><label>${esc(t("your_password"))} *</label><input id="ho_pass" type="password" autocomplete="current-password"></div>
+    <h3>5. ${esc(t("handover_incoming_accepts"))}</h3>
+    <p class="muted" style="font-size:.85rem"><strong id="ho_in_name">—</strong></p>
+    ${HANDOVER_IN_ACKS.map(c => ack(c, "in")).join("")}
+    <div class="row-actions"><button class="btn sec" id="ho_cancel">${esc(t("cancel"))}</button><button class="btn" id="ho_go">${esc(t("handover_complete"))}</button></div>`, "wide");
+  const q = s => bg.querySelector(s);
+  const kind = () => (bg.querySelector('input[name="ho_kind"]:checked') || {}).value || "new";
+  const inName = () => kind() === "new" ? q("#hn_name").value.trim() : (others.find(o => o.user_id === q("#he_user").value) || {}).full_name;
+  const sync = () => {
+    q("#ho_new").style.display = kind() === "new" ? "" : "none";
+    q("#ho_exist").style.display = kind() === "new" ? "none" : "";
+    q("#ho_in_name").textContent = inName() || "—";
+    const n = bg.querySelectorAll(".ho-div:checked").length;
+    q("#ho_all_note").style.display = n === state.myDivisions.length ? "" : "none";
+  };
+  bg.querySelectorAll('input[name="ho_kind"], .ho-div').forEach(i => i.onchange = sync);
+  q("#hn_name").oninput = sync;
+  if (q("#he_user")) q("#he_user").onchange = sync;
+  sync();
+  q("#ho_cancel").onclick = () => bg.remove();
+  q("#ho_go").onclick = async () => {
+    const err = q("#ho_err");
+    const divs = [...bg.querySelectorAll(".ho-div:checked")].map(i => i.value);
+    const acks = g => [...bg.querySelectorAll(`[data-ack="${g}"]:checked`)].map(i => i.value);
+    if (!divs.length) return showErr(err, t("handover_pick_division"));
+    if (!q("#ho_reason").value) return showErr(err, t("handover_pick_reason"));
+    if (q("#ho_reason").value === "other" && !q("#ho_detail").value.trim()) return showErr(err, t("handover_describe_reason"));
+    const body = {
+      password: q("#ho_pass").value, division_ids: divs, handover_date: q("#ho_date").value,
+      reason: q("#ho_reason").value, reason_detail: q("#ho_detail").value.trim(), note: q("#ho_note").value.trim(),
+      outgoing_accepted: acks("out"), incoming_accepted: acks("in"),
+    };
+    if (kind() === "new") {
+      if (q("#hn_pass").value !== q("#hn_pass2").value) return showErr(err, t("passwords_dont_match"));
+      body.new_officer = { full_name: q("#hn_name").value.trim(), nic: q("#hn_nic").value.trim(), contact: q("#hn_contact").value.trim(),
+        email: q("#hn_email").value.trim(), username: q("#hn_user").value.trim(), password: q("#hn_pass").value };
+    } else {
+      body.to_user_id = q("#he_user").value;
+      body.to_user_password = q("#he_pass").value;
+    }
+    if (body.outgoing_accepted.length < HANDOVER_OUT_ACKS.length || body.incoming_accepted.length < HANDOVER_IN_ACKS.length)
+      return showErr(err, t("handover_tick_all"));
+    const all = divs.length === state.myDivisions.length;
+    if (!confirm(t(all ? "handover_confirm_all" : "handover_confirm").replace("{name}", inName()))) return;
+    try {
+      const r = await api("POST", "/api/handover", body);
+      bg.remove();
+      handoverDoneModal(r);
+    } catch (e) { showErr(err, e.message); }
+  };
+}
+
+function handoverDoneModal(r) {
+  const bg = modalShell(`
+    <h2>${esc(t("handover_done"))}</h2>
+    <p>${esc(t("handover_done_help").replace("{name}", r.to_officer).replace("{user}", r.to_username))}</p>
+    ${r.recovery_key ? `<div class="key-box"><div><small class="muted">${esc(t("username"))}</small><br><strong>${esc(r.to_username)}</strong></div>
+      <div><small class="muted">${esc(t("recovery_key"))}</small><br><code class="key">${esc(r.recovery_key)}</code></div></div>
+      <p class="muted" style="font-size:.85rem">${esc(t("handover_recovery_note"))}</p>` : ""}
+    ${r.signed_out ? `<p class="muted">${esc(t("handover_signed_out"))}</p>` : ""}
+    <div class="row-actions"><a class="btn sec" href="${esc(r.print_url)}&lang=${esc(state.lang)}" target="_blank" rel="noopener">${esc(t("handover_print"))}</a>
+      <button class="btn" id="hd_ok">${esc(t(r.signed_out ? "handover_go_signin" : "close"))}</button></div>`);
+  bg.querySelector("#hd_ok").onclick = async () => {
+    bg.remove();
+    if (r.signed_out) { location.reload(); return; }
+    state.myDivisions = await api("GET", "/api/my-divisions");
+    if (r.active_division) state.activeDivision = r.active_division;
+    state.view = { name: "settings" };
+    renderApp();
+  };
+}

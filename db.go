@@ -76,6 +76,10 @@ func (db *DB) migrate() error {
 	_, _ = db.Exec(`ALTER TABLE member ADD COLUMN employment_type TEXT`)
 	_, _ = db.Exec(`ALTER TABLE member ADD COLUMN pension_scheme TEXT`)
 	_, _ = db.Exec(`ALTER TABLE member ADD COLUMN pension_no TEXT`)
+	// officer accounts: change password + one-time recovery key (officers.go)
+	_, _ = db.Exec(`ALTER TABLE app_user ADD COLUMN recovery_hash TEXT`)
+	_, _ = db.Exec(`ALTER TABLE app_user ADD COLUMN recovery_created_at TEXT`)
+	_, _ = db.Exec(`ALTER TABLE app_user ADD COLUMN password_changed_at TEXT`)
 	// welfare bank account numbers are not kept (only the scheme's own reference no.);
 	// drop the column added in an earlier dev build, erasing any stored account numbers
 	_, _ = db.Exec(`ALTER TABLE welfare_enrolment DROP COLUMN account_no`)

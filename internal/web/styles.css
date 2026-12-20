@@ -196,6 +196,10 @@ tr.muted td{color:var(--fg-soft);opacity:.75}
 /* app updates: banner under the header + Settings card */
 #updateBanner{max-width:1200px;margin:0 auto;padding:0 1.1rem}
 #updateBanner:empty{display:none}
+#keyBanner{max-width:1200px;margin:0 auto;padding:0 1.1rem}
+#keyBanner:empty{display:none}
+.update-banner.key-banner{background:#fff4e5;border-color:#f0c27a}
+.update-banner.key-banner .update-icon{color:#8a4b00}
 .update-banner{display:flex;align-items:center;gap:.7rem;flex-wrap:wrap;margin-top:.9rem;
   padding:.65rem 1rem;border-radius:var(--radius);background:rgba(15,110,99,.1);border:1px solid rgba(15,110,99,.35);font-size:.92rem}
 .update-banner.update-ready{background:rgba(47,125,79,.12);border-color:rgba(47,125,79,.45)}
@@ -209,3 +213,7 @@ table.kv th{width:14rem;text-transform:none;letter-spacing:0;font-size:.85rem}
 .check-row input{width:auto}
 .update-close{background:transparent;color:var(--fg-soft);padding:.2rem .45rem;font-size:1rem;line-height:1}
 .update-close:hover{background:rgba(0,0,0,.06);color:var(--fg)}
+/* officer account / handover / restore */
+.key-box{display:flex;gap:2rem;flex-wrap:wrap;background:#f4f8f7;border:1px dashed var(--accent);border-radius:10px;padding:.9rem 1.1rem;margin:.6rem 0}
+.key-box code.key{font-size:1.25rem;letter-spacing:.08em;font-weight:700}
+.restore-banner{display:flex;align-items:center;justify-content:space-between;gap:1rem;background:#f4f8f7;border:1px solid #dfe8e5;border-radius:10px;padding:.7rem 1rem;margin:0 0 1rem}
