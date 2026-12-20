@@ -13,6 +13,8 @@ name: build
 #
 # A second job launches the Windows exe on a real Windows runner and checks that
 # the app window opens and the embedded server answers (screenshot uploaded).
+# A third builds the Windows installer (installer/eGNnet.iss, Inno Setup) and
+# tests install -> shortcuts -> launch -> upgrade -> uninstall on Windows.
 #
 # The chosen environment is baked into each binary via -ldflags (see buildinfo.go),
 # so a running copy reports its own channel at GET /api/version.
@@ -76,7 +78,9 @@ jobs:
           if [ "$GOOS" = "windows" ]; then
             # Windows resources (icon, DPI manifest, file version) + GUI subsystem
             # so no console window appears behind the app window.
-            GOOS= GOARCH= go run ./tools/genwinres -version "$VERSION"
+            mkdir -p dist
+            # The .ico is only used by the installer job.
+            GOOS= GOARCH= go run ./tools/genwinres -version "$VERSION" -ico dist/eGNnet.ico
             EXTRA="-H=windowsgui"
           fi
           go build -trimpath \
@@ -87,7 +91,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: eGNnet-${{ matrix.goos }}-${{ steps.env.outputs.app_env }}-${{ steps.env.outputs.commit }}
-          path: dist/${{ matrix.output }}
+          path: |
+            dist/${{ matrix.output }}
+            dist/eGNnet.ico
           if-no-files-found: error
           retention-days: 30
 
@@ -120,7 +126,13 @@ jobs:
           Write-Host "App window: '$($p.MainWindowTitle)'"
           $v = Invoke-RestMethod http://127.0.0.1:8777/api/version
           Write-Host "Server: $($v | ConvertTo-Json -Compress)"
-          $wv = Get-Process msedgewebview2 -ErrorAction SilentlyContinue
+          # WebView2 starts its own processes a moment after the window appears; poll
+          # for up to ~15s rather than checking once (a single check raced start-up).
+          $wv = $null
+          for ($i = 0; $i -lt 30 -and -not $wv; $i++) {
+            $wv = Get-Process msedgewebview2 -ErrorAction SilentlyContinue
+            if (-not $wv) { Start-Sleep -Milliseconds 500 }
+          }
           if (-not $wv) { throw "WebView2 process not running" }
           Write-Host "WebView2 processes: $($wv.Count)"
           Start-Sleep -Seconds 4
@@ -139,5 +151,53 @@ jobs:
         with:
           name: windows-smoke-screenshot
           path: ${{ runner.temp }}/eGNnet-window.png
+          if-no-files-found: ignore
+          retention-days: 14
+
+  windows-installer:
+    # Build eGNnet-Setup.exe with Inno Setup and run the end-to-end installer test
+    # (installer/test-install.ps1). Screenshots + setup logs are uploaded.
+    needs: build
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download Windows build
+        uses: actions/download-artifact@v4
+        with:
+          pattern: eGNnet-windows-*
+          merge-multiple: true
+          path: dist
+
+      - name: Build installer
+        shell: pwsh
+        run: |
+          $base = (Get-Content VERSION -Raw).Trim()
+          ./installer/build-installer.ps1 -Exe dist/eGNnet.exe -Icon dist/eGNnet.ico `
+            -Version "$base-dev" -OutputName "eGNnet-Setup-$base-dev" -OutDir dist
+
+      - name: Test install, shortcuts, upgrade and uninstall
+        shell: pwsh
+        run: |
+          $shots = Join-Path $env:RUNNER_TEMP 'installer-test'
+          New-Item -ItemType Directory -Force -Path $shots | Out-Null
+          $setup = (Get-ChildItem dist/eGNnet-Setup-*.exe | Select-Object -First 1).FullName
+          ./installer/test-install.ps1 -Setup $setup -ShotDir $shots
+
+      - name: Upload installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: eGNnet-installer-dev
+          path: dist/eGNnet-Setup-*.exe
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload screenshots and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-installer-screenshots
+          path: ${{ runner.temp }}/installer-test
           if-no-files-found: ignore
           retention-days: 14

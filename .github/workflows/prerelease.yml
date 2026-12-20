@@ -9,6 +9,7 @@ name: prerelease
 # overwritten on each push. That gives stable "latest dev build" download URLs:
 #   https://github.com/<owner>/<repo>/releases/download/dev/eGNnet.exe
 #   https://github.com/<owner>/<repo>/releases/download/dev/egnnet-linux-amd64
+#   https://github.com/<owner>/<repo>/releases/download/dev/eGNnet-Setup-dev.exe  (installer)
 #
 # The release is flagged --prerelease, so it never shows as "Latest" and stays
 # visually separate from production releases. Binaries are built with env=dev, so
@@ -28,8 +29,11 @@ permissions:
   contents: write
 
 jobs:
-  prerelease:
+  build:
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
+      commit: ${{ steps.ver.outputs.commit }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -67,7 +71,7 @@ jobs:
             extra=""
             if [ "$goos" = "windows" ]; then
               # Icon, DPI manifest + file version; GUI subsystem (app window, no console).
-              go run ./tools/genwinres -version "$VERSION"
+              go run ./tools/genwinres -version "$VERSION" -ico dist/eGNnet.ico
               extra="-H=windowsgui"
             fi
             GOOS="$goos" GOARCH="$goarch" go build -trimpath \
@@ -76,19 +80,74 @@ jobs:
           }
           build windows amd64 eGNnet.exe
           build linux   amd64 egnnet-linux-amd64
-          ( cd dist && sha256sum eGNnet.exe egnnet-linux-amd64 > SHA256SUMS.txt )
           ls -l dist
+
+      - name: Upload binaries
+        uses: actions/upload-artifact@v4
+        with:
+          name: dev-binaries
+          path: dist/
+          if-no-files-found: error
+          retention-days: 3
+
+  installer:
+    # Inno Setup only runs on Windows: build the installer there from the same exe.
+    needs: build
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download binaries
+        uses: actions/download-artifact@v4
+        with:
+          name: dev-binaries
+          path: dist
+
+      - name: Build installer
+        shell: pwsh
+        run: |
+          ./installer/build-installer.ps1 -Exe dist/eGNnet.exe -Icon dist/eGNnet.ico `
+            -Version "${{ needs.build.outputs.version }}" -OutputName eGNnet-Setup-dev -OutDir out
+
+      - name: Upload installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: dev-installer
+          path: out/eGNnet-Setup-dev.exe
+          if-no-files-found: error
+          retention-days: 3
+
+  prerelease:
+    needs: [build, installer]
+    runs-on: ubuntu-latest
+    env:
+      COMMIT: ${{ needs.build.outputs.commit }}
+    steps:
+      - name: Download binaries and installer
+        uses: actions/download-artifact@v4
+        with:
+          pattern: dev-*
+          merge-multiple: true
+          path: dist
+
+      - name: Checksums
+        run: |
+          # Plain file names (no "./"): the in-app updater looks up eGNnet.exe here.
+          ( cd dist && sha256sum eGNnet.exe egnnet-linux-amd64 eGNnet-Setup-dev.exe > SHA256SUMS.txt )
+          cat dist/SHA256SUMS.txt
 
       - name: Write release notes
         run: |
           {
-            printf '%s\n\n' "⚠️ **Pre-release / preview build** — not production-ready. Built from \`dev\` @ \`${{ steps.ver.outputs.commit }}\` (env=dev)."
+            printf '%s\n\n' "⚠️ **Pre-release / preview build** — not production-ready. Built from \`dev\` @ \`${COMMIT}\` (env=dev)."
             printf '%s\n\n' "This rolling release is overwritten on every push to \`dev\`. For stable builds, use the latest versioned production release."
             printf '%s\n' "**Downloads**"
-            printf '%s\n' "- \`eGNnet.exe\` — Windows 10/11 (amd64), opens in its own app window"
+            printf '%s\n' "- \`eGNnet-Setup-dev.exe\` — Windows installer: Start menu + optional desktop shortcut, no administrator rights needed"
+            printf '%s\n' "- \`eGNnet.exe\` — Windows 10/11 (amd64) app on its own, no install, opens in its own app window"
             printf '%s\n' "- \`egnnet-linux-amd64\` — Linux / Ubuntu (amd64)"
             printf '%s\n\n' "- \`SHA256SUMS.txt\` — checksums"
-            printf '%s\n' "Each binary self-reports its build at \`GET /api/version\` (channel=dev, commit=\`${{ steps.ver.outputs.commit }}\`)."
+            printf '%s\n' "Each binary self-reports its build at \`GET /api/version\` (channel=dev, commit=\`${COMMIT}\`)."
           } > dist/RELEASE_NOTES.md
 
       - name: Publish rolling dev pre-release
@@ -97,10 +156,11 @@ jobs:
         run: |
           # Remove the previous rolling release + its tag so the new one points at
           # this commit; ignore errors on the very first run when none exists yet.
+          export GH_REPO="${{ github.repository }}"
           gh release delete dev --yes --cleanup-tag || true
           gh release create dev \
-            dist/eGNnet.exe dist/egnnet-linux-amd64 dist/SHA256SUMS.txt \
+            dist/eGNnet-Setup-dev.exe dist/eGNnet.exe dist/egnnet-linux-amd64 dist/SHA256SUMS.txt \
             --target "${{ github.sha }}" \
-            --title "eGNnet dev build (${{ steps.ver.outputs.commit }})" \
+            --title "eGNnet dev build (${COMMIT})" \
             --notes-file dist/RELEASE_NOTES.md \
             --prerelease
