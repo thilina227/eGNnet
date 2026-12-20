@@ -45,6 +45,8 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("POST /api/login", s.handleLogin)
 	mux.HandleFunc("POST /api/logout", s.handleLogout)
 	mux.HandleFunc("GET /api/me", s.handleMe)
+	mux.HandleFunc("POST /api/password-reset", s.handlePasswordReset)
+	mux.HandleFunc("POST /api/restore", s.handleRestore) // first-run only
 	mux.HandleFunc("GET /api/i18n/{lang}", s.handleI18n)
 	mux.HandleFunc("GET /api/provinces", s.handleProvinces)
 	mux.HandleFunc("GET /api/districts", s.handleDistricts)
@@ -74,6 +76,16 @@ func (s *Server) routes() http.Handler {
 	mux.Handle("POST /api/my-divisions", s.auth(s.handleMyDivisionAdd))
 	mux.Handle("DELETE /api/my-divisions/{id}", s.auth(s.handleMyDivisionRemove))
 	mux.Handle("PUT /api/my-divisions/{id}/gn-no", s.auth(s.handleMyDivisionGNNo))
+
+	// --- officer account + handover (officers.go) ---
+	mux.Handle("GET /api/officer/me", s.auth(s.handleOfficerMe))
+	mux.Handle("PUT /api/officer/me", s.auth(s.handleOfficerUpdate))
+	mux.Handle("POST /api/account/password", s.auth(s.handlePasswordChange))
+	mux.Handle("POST /api/account/recovery-key", s.auth(s.handleRecoveryKeyCreate))
+	mux.Handle("GET /api/handover/officers", s.auth(s.handleHandoverOfficers))
+	mux.Handle("GET /api/handover/history", s.auth(s.handleHandoverHistory))
+	mux.Handle("GET /api/handover/register", s.auth(s.handleHandoverRegister))
+	mux.Handle("POST /api/handover", s.auth(s.handleHandover))
 
 	// asset & economy collections (household children)
 	mux.Handle("GET /api/households/{id}/assets", s.auth(s.handleAssetsGet))
@@ -149,6 +161,7 @@ func (s *Server) routes() http.Handler {
 	mux.Handle("PUT /api/admin/backup-config", s.auth(s.handleBackupConfigSet))
 	mux.Handle("POST /api/admin/backups/run", s.auth(s.handleBackupRun))
 	mux.Handle("GET /api/admin/backups/{name}", s.auth(s.handleBackupDownload))
+	mux.Handle("POST /api/admin/restore", s.auth(s.handleAdminRestore))
 
 	// --- criteria filter + exports (households / people) ---
 	mux.Handle("GET /api/filter/fields", s.auth(s.handleFilterFields))
@@ -162,6 +175,7 @@ func (s *Server) routes() http.Handler {
 	// --- printable reports (server-rendered HTML; print / save as PDF) ---
 	mux.Handle("GET /report/household/{id}", s.auth(s.handleHouseholdReport))
 	mux.Handle("GET /report/division/{id}", s.auth(s.handleDivisionReport))
+	mux.HandleFunc("GET /report/handover/{id}", s.handleHandoverReport) // session or print token
 
 	// --- static UI ---
 	sub, _ := fs.Sub(webFS, "internal/web")

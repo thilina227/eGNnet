@@ -113,6 +113,37 @@ begin
   Result := FindWindowByWindowName('{#AppName}');
 end;
 
+{ True while an eGNnet.exe process is still running. The window goes away
+  first; the process then needs a moment to stop its server and close the
+  database, and until it exits Setup cannot replace the exe. }
+function AppProcessRunning(): Boolean;
+var
+  Locator, Service, List: Variant;
+begin
+  Result := False;
+  try
+    Locator := CreateOleObject('WbemScripting.SWbemLocator');
+    Service := Locator.ConnectServer('.', 'root\CIMV2');
+    List := Service.ExecQuery('SELECT ProcessId FROM Win32_Process WHERE Name = ''{#AppExe}''');
+    Result := List.Count > 0;
+  except
+    Result := False;
+  end;
+end;
+
+{ After the window has closed, wait up to 15 seconds for the process to exit. }
+procedure WaitForAppExit();
+var
+  I: Integer;
+begin
+  for I := 1 to 30 do
+  begin
+    if not AppProcessRunning() then
+      exit;
+    Sleep(500);
+  end;
+end;
+
 function IsSilent(): Boolean;
 begin
   if IsUninstaller() then
@@ -140,7 +171,10 @@ begin
     for I := 1 to 30 do
     begin
       if AppWindow() = 0 then
+      begin
+        WaitForAppExit();
         exit;
+      end;
       Sleep(500);
     end;
     if IsSilent() then
