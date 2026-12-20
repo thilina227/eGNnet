@@ -175,6 +175,7 @@ func (s *Server) routes() http.Handler {
 	// --- printable reports (server-rendered HTML; print / save as PDF) ---
 	mux.Handle("GET /report/household/{id}", s.auth(s.handleHouseholdReport))
 	mux.Handle("GET /report/division/{id}", s.auth(s.handleDivisionReport))
+	mux.HandleFunc("GET /report/handover/{id}", s.handleHandoverReport) // session or print token
 
 	// --- static UI ---
 	sub, _ := fs.Sub(webFS, "internal/web")

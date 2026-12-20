@@ -191,8 +191,15 @@ func TestHandoverAllDivisionsToNewOfficer(t *testing.T) {
 	if res["signed_out"] != true || res["recovery_key"] == "" || res["to_username"] != "kamala" {
 		t.Fatalf("handover result: %v", res)
 	}
-	// outgoing officer is signed out and can no longer sign in
+	// outgoing officer is signed out and can no longer sign in, but can
+	// still print the handover record with the one-time link
 	a.call(401, "GET", "/api/my-divisions", nil)
+	if code, _ := a.raw("GET", res["print_url"].(string), nil, nil); code != 200 {
+		t.Fatalf("print link: %d", code)
+	}
+	if code, _ := a.raw("GET", "/report/handover/"+res["id"].(string), nil, nil); code != 404 {
+		t.Fatalf("record without session or token: %d", code)
+	}
 	a.call(401, "POST", "/api/login", map[string]any{"username": "nimal", "password": "secret"})
 
 	// the new officer signs in, holds both divisions and sees the household

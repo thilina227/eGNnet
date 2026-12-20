@@ -580,6 +580,7 @@ func (s *Server) handleHandover(w http.ResponseWriter, r *http.Request) {
 		s.log.write("info", "admin", sess.userID, sess.username, "officer_handover",
 			fromName+" → "+toName+" ("+toUsername+"), "+req.HandoverDate+", reason: "+req.Reason)
 	}
+	printToken := s.newPrintToken(handoverID)
 	if handOverAll {
 		s.endUserSessions(sess.userID)
 		http.SetCookie(w, &http.Cookie{Name: cookieName, Value: "", Path: "/", MaxAge: -1})
@@ -587,6 +588,7 @@ func (s *Server) handleHandover(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{
 		"ok": true, "id": handoverID, "to_officer": toName, "to_username": toUsername,
 		"recovery_key": recoveryKey, "signed_out": handOverAll, "active_division": sess.activeDivision,
+		"print_url": "/report/handover/" + handoverID + "?t=" + printToken,
 	})
 }
 
@@ -629,4 +631,110 @@ func asString(v any) string {
 		return string(x)
 	}
 	return ""
+}
+
+// Print tokens let the outgoing officer print the handover record right after
+// a full handover, when they have just been signed out. One per handover,
+// valid for an hour; anyone signed in who can see the handover can print it
+// from the register at any time.
+type printToken struct {
+	id      string
+	expires time.Time
+}
+
+var handoverPrintTokens sync.Map // token -> printToken
+
+func (s *Server) newPrintToken(id string) string {
+	tok := sessionToken()
+	handoverPrintTokens.Store(tok, printToken{id: id, expires: time.Now().Add(time.Hour)})
+	return tok
+}
+
+func (s *Server) handoverVisible(userID, id string) bool {
+	var officerID string
+	_ = s.db.QueryRow(`SELECT COALESCE(officer_id,'') FROM app_user WHERE id=?`, userID).Scan(&officerID)
+	var fromID, toID, recBy, divs string
+	if err := s.db.QueryRow(`SELECT COALESCE(from_officer_id,''), COALESCE(to_officer_id,''), COALESCE(user_id,''), division_ids
+		FROM officer_handover WHERE id=?`, id).Scan(&fromID, &toID, &recBy, &divs); err != nil {
+		return false
+	}
+	if officerID != "" && (fromID == officerID || toID == officerID) || recBy == userID {
+		return true
+	}
+	for _, d := range s.divisionIDsForUser(userID) {
+		if strings.Contains(divs, `"`+d+`"`) {
+			return true
+		}
+	}
+	return false
+}
+
+// GET /report/handover/{id} — the printable handover record, with the
+// statements both officers accepted and lines for signatures.
+func (s *Server) handleHandoverReport(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	ok := false
+	if sess := s.currentSession(r); sess != nil {
+		ok = s.handoverVisible(sess.userID, id)
+	}
+	if !ok {
+		if v, found := handoverPrintTokens.Load(r.URL.Query().Get("t")); found {
+			pt := v.(printToken)
+			ok = pt.id == id && time.Now().Before(pt.expires)
+		}
+	}
+	if !ok {
+		http.Error(w, "not found", http.StatusNotFound)
+		return
+	}
+	rows, err := s.db.queryMaps(`SELECT h.*, COALESCE(fo.nic,'') AS from_nic, COALESCE(tof.nic,'') AS to_nic
+		FROM officer_handover h LEFT JOIN officer fo ON fo.id=h.from_officer_id LEFT JOIN officer tof ON tof.id=h.to_officer_id
+		WHERE h.id=?`, id)
+	if err != nil || len(rows) == 0 {
+		http.Error(w, "not found", http.StatusNotFound)
+		return
+	}
+	h := rows[0]
+	lab := reportLabels(s.reportLang(r))
+	tr := func(k string) string {
+		if v, ok := lab[k]; ok {
+			return v
+		}
+		return k
+	}
+	var b strings.Builder
+	b.WriteString(`<h1>` + esc(tr("handover_record")) + `</h1>`)
+	reason := tr("handover_reason_" + asString(h["reason"]))
+	if d := asString(h["reason_detail"]); d != "" {
+		reason += " — " + d
+	}
+	kv := func(k string, v any) { b.WriteString(`<div><b>` + esc(tr(k)) + `</b> ` + esc(v) + `</div>`) }
+	b.WriteString(`<div class="kv">`)
+	kv("handover_date", h["handover_date"])
+	kv("handover_reason", reason)
+	kv("handover_outgoing", h["from_officer"])
+	kv("handover_incoming", h["to_officer"])
+	kv("nic", h["from_nic"])
+	kv("nic", h["to_nic"])
+	kv("handover_divisions", h["division_names"])
+	kv("username", h["to_username"])
+	b.WriteString(`</div>`)
+	if n := asString(h["note"]); n != "" {
+		b.WriteString(`<h2>` + esc(tr("handover_note")) + `</h2><p style="white-space:pre-wrap;font-size:.85rem">` + esc(n) + `</p>`)
+	}
+	section := func(title, col, who string) {
+		var codes []string
+		_ = json.Unmarshal([]byte(asString(h[col])), &codes)
+		b.WriteString(`<h2>` + esc(tr(title)) + `</h2><ul style="font-size:.85rem;margin:0 0 10px 0;padding-left:0;list-style:none">`)
+		for _, c := range codes {
+			b.WriteString(`<li style="margin:4px 0">☑ ` + esc(tr("handover_ack_"+c)) + `</li>`)
+		}
+		b.WriteString(`</ul><table style="margin-top:28px"><tr><td style="border:0;width:50%">………………………………………<br>` + esc(who) +
+			`</td><td style="border:0">………………………<br>` + esc(tr("date")) + `</td></tr></table>`)
+	}
+	section("handover_outgoing_accepts", "outgoing_accepted", asString(h["from_officer"]))
+	section("handover_incoming_accepts", "incoming_accepted", asString(h["to_officer"]))
+	b.WriteString(`<p class="muted" style="font-size:.75rem;margin-top:24px">` + esc(tr("handover_accepted_at")) + ` ` +
+		esc(strings.Replace(strings.TrimSuffix(asString(h["accepted_at"]), "Z"), "T", " ", 1)) + ` UTC</p>`)
+	writeHTML(w, reportPage(tr("handover_record"), s.officeName(), b.String()))
 }
