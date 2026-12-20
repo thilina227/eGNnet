@@ -37,6 +37,12 @@ nav.main a.active{background:var(--accent);color:#fff}
 .header-tools{display:flex;align-items:center;gap:.5rem}
 .header-tools select{width:auto;padding:.35rem .5rem}
 .who{font-size:.82rem;color:var(--fg-soft)}
+.menu{position:relative}
+.menu-list{position:absolute;right:0;top:calc(100% + 4px);min-width:13rem;background:var(--surface);border:1px solid var(--line);border-radius:8px;box-shadow:0 6px 20px rgba(0,0,0,.12);padding:.3rem 0;z-index:50}
+.menu-list[hidden]{display:none}
+.menu-list a{display:block;padding:.5rem .9rem;color:inherit;text-decoration:none;font-size:.9rem;white-space:nowrap}
+.menu-list a:hover,.menu-list a:focus{background:var(--surface-2)}
+.menu-list small{color:var(--fg-soft)}
 main{max-width:1200px;margin:0 auto;padding:1.2rem 1.1rem 3rem}
 
 /* cards & grids */
