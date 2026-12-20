@@ -285,6 +285,12 @@ function renderApp() {
         <option value="ta" ${state.lang === "ta" ? "selected" : ""}>த</option>
       </select>
       <span class="who">${esc(state.me.username)}</span>
+      <div class="menu" id="helpMenu">
+        <button class="btn sec sm" id="helpBtn" aria-haspopup="true" aria-expanded="false">? ${esc(t("help"))} ▾</button>
+        <div class="menu-list" role="menu" hidden>
+          <a role="menuitem" href="/help/user-guide?lang=${esc(state.lang)}" target="_blank" rel="noopener">${esc(t("help_user_guide"))}${state.lang === "ta" ? ` <small>(${esc(t("help_english_only"))})</small>` : ""}</a>
+        </div>
+      </div>
       <button class="btn sec sm" id="reportIssue" title="${esc(t("report_issue"))}">⚑ ${esc(t("report_issue"))}</button>
       <button class="btn sec sm" id="logout">${esc(t("logout"))}</button>
     </div>
@@ -295,6 +301,7 @@ function renderApp() {
 
   root.querySelectorAll("[data-nav]").forEach(a => a.onclick = e => { e.preventDefault(); state.view = { name: a.dataset.nav }; renderCurrent(); });
   root.querySelector("#reportIssue").onclick = () => issueModal();
+  wireHelpMenu();
   const wsBtn = root.querySelector("#wsSwitch");
   if (wsBtn) wsBtn.onclick = () => renderWorkspacePicker();
   root.querySelector("#logout").onclick = async () => { await api("POST", "/api/logout"); location.reload(); };
@@ -306,6 +313,32 @@ function renderApp() {
   renderKeyBanner();
   if (upd.status) renderUpdateBanner();
   if (!upd.timer) pollUpdate();
+}
+
+// Help menu in the top bar: a small drop-down that closes on a pick, a click
+// elsewhere or Escape.
+function wireHelpMenu() {
+  const menu = root.querySelector("#helpMenu");
+  if (!menu) return;
+  const btn = menu.querySelector("#helpBtn"), list = menu.querySelector(".menu-list");
+  const close = () => { list.hidden = true; btn.setAttribute("aria-expanded", "false"); };
+  btn.onclick = e => {
+    e.stopPropagation();
+    list.hidden = !list.hidden;
+    btn.setAttribute("aria-expanded", String(!list.hidden));
+  };
+  list.querySelectorAll("a").forEach(a => a.addEventListener("click", close));
+  if (!wireHelpMenu.bound) {
+    wireHelpMenu.bound = true;
+    document.addEventListener("click", e => {
+      const m = document.getElementById("helpMenu");
+      if (m && !m.contains(e.target)) { const l = m.querySelector(".menu-list"); l.hidden = true; m.querySelector("#helpBtn").setAttribute("aria-expanded", "false"); }
+    });
+    document.addEventListener("keydown", e => {
+      const m = document.getElementById("helpMenu");
+      if (e.key === "Escape" && m) { m.querySelector(".menu-list").hidden = true; m.querySelector("#helpBtn").setAttribute("aria-expanded", "false"); }
+    });
+  }
 }
 
 function setActiveNav() {
