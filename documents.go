@@ -120,7 +120,7 @@ func (s *Server) handleDocList(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) docPhotos(reportID string) []map[string]any {
 	rows, _ := s.db.queryMaps(`SELECT id, kind, caption, created_at FROM document_report_photo
-		WHERE report_id=? ORDER BY created_at, id`, reportID)
+		WHERE report_id=? ORDER BY created_at, rowid`, reportID)
 	return orEmpty(rows)
 }
 
