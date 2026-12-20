@@ -1,8 +1,9 @@
 name: release
 
 # Publishes a GitHub Release whenever main is updated (i.e. when dev -> main is
-# merged). Builds the production binaries (env=prod) for Windows and Linux,
-# generates checksums, and attaches them to a tagged release.
+# merged). Builds the production binaries (env=prod) for Windows and Linux, the
+# Windows installer (eGNnet-Setup-<version>.exe, Inno Setup, built on a Windows
+# runner), generates checksums, and attaches them to a tagged release.
 #
 # Versioning: the base version is read from the VERSION file; the release tag is
 # v<base>-build.<run_number> so every merge to main produces a unique release
@@ -17,8 +18,13 @@ permissions:
   contents: write
 
 jobs:
-  release:
+  build:
     runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.ver.outputs.tag }}
+      version: ${{ steps.ver.outputs.version }}
+      commit: ${{ steps.ver.outputs.commit }}
+      base: ${{ steps.ver.outputs.base }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -40,6 +46,7 @@ jobs:
           TAG="v${BASE}-build.${{ github.run_number }}"
           VERSION="${BASE}+build.${{ github.run_number }}.${COMMIT}"
           echo "tag=$TAG"         >> "$GITHUB_OUTPUT"
+          echo "base=$BASE"       >> "$GITHUB_OUTPUT"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "commit=$COMMIT"   >> "$GITHUB_OUTPUT"
           echo "Release $TAG (version $VERSION)"
@@ -58,7 +65,7 @@ jobs:
             extra=""
             if [ "$goos" = "windows" ]; then
               # Icon, DPI manifest + file version; GUI subsystem (app window, no console).
-              go run ./tools/genwinres -version "$VERSION"
+              go run ./tools/genwinres -version "$VERSION" -ico dist/eGNnet.ico
               extra="-H=windowsgui"
             fi
             GOOS="$goos" GOARCH="$goarch" go build -trimpath \
@@ -67,15 +74,74 @@ jobs:
           }
           build windows amd64 eGNnet.exe
           build linux   amd64 egnnet-linux-amd64
-          ( cd dist && sha256sum eGNnet.exe egnnet-linux-amd64 > SHA256SUMS.txt )
           ls -l dist
+
+      - name: Upload binaries
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-binaries
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  installer:
+    # Inno Setup only runs on Windows, so the installer is built on a Windows runner
+    # from the exact eGNnet.exe the build job produced.
+    needs: build
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download binaries
+        uses: actions/download-artifact@v4
+        with:
+          name: release-binaries
+          path: dist
+
+      - name: Build installer
+        shell: pwsh
+        run: |
+          ./installer/build-installer.ps1 -Exe dist/eGNnet.exe -Icon dist/eGNnet.ico `
+            -Version "${{ needs.build.outputs.base }}-build.${{ github.run_number }}" `
+            -OutputName "eGNnet-Setup-${{ needs.build.outputs.base }}" -OutDir out
+
+      - name: Upload installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-installer
+          path: out/eGNnet-Setup-*.exe
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: [build, installer]
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ needs.build.outputs.tag }}
+      COMMIT: ${{ needs.build.outputs.commit }}
+      SETUP: eGNnet-Setup-${{ needs.build.outputs.base }}.exe
+    steps:
+      - name: Download binaries and installer
+        uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          merge-multiple: true
+          path: dist
+
+      - name: Checksums
+        run: |
+          # Plain file names (no "./"): the in-app updater looks up eGNnet.exe here.
+          ( cd dist && sha256sum eGNnet.exe egnnet-linux-amd64 "$SETUP" > SHA256SUMS.txt )
+          cat dist/SHA256SUMS.txt
 
       - name: Write release notes
         run: |
           {
-            printf '%s\n\n' "Automated production release built from \`main\` @ \`${{ steps.ver.outputs.commit }}\` (env=prod)."
+            printf '%s\n\n' "Automated production release built from \`main\` @ \`${COMMIT}\` (env=prod)."
             printf '%s\n' "**Downloads**"
-            printf '%s\n' "- \`eGNnet.exe\` — Windows 10/11 (amd64), opens in its own app window"
+            printf '%s\n' "- \`${SETUP}\` — **Windows installer (recommended)**: adds eGNnet to the Start menu and, optionally, the desktop. No administrator rights needed; existing records are kept"
+            printf '%s\n' "- \`eGNnet.exe\` — Windows 10/11 (amd64) app on its own, no install, opens in its own app window"
             printf '%s\n' "- \`egnnet-linux-amd64\` — Linux / Ubuntu (amd64)"
             printf '%s\n\n' "- \`SHA256SUMS.txt\` — checksums"
             printf '%s\n' "Each binary self-reports its build at \`GET /api/version\`."
@@ -85,8 +151,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "${{ steps.ver.outputs.tag }}" \
-            dist/eGNnet.exe dist/egnnet-linux-amd64 dist/SHA256SUMS.txt \
+          gh release create "$TAG" \
+            "dist/$SETUP" dist/eGNnet.exe dist/egnnet-linux-amd64 dist/SHA256SUMS.txt \
+            --repo "${{ github.repository }}" \
             --target "${{ github.sha }}" \
-            --title "eGNnet ${{ steps.ver.outputs.tag }}" \
+            --title "eGNnet $TAG" \
             --notes-file dist/RELEASE_NOTES.md

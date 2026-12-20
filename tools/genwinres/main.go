@@ -9,7 +9,7 @@
 //     invoking user — never asks for admin rights);
 //   - version information shown in the file's Properties → Details tab.
 //
-// Run from the repository root:  go run ./tools/genwinres [-version 0.4.0]
+// Run from the repository root:  go run ./tools/genwinres [-version 0.4.0] [-ico dist/eGNnet.ico]
 // CI runs it before every Windows build so the file details match the release.
 package main
 
@@ -32,6 +32,7 @@ const IconID = 1
 func main() {
 	ver := flag.String("version", "", "version for the file details (default: contents of VERSION)")
 	out := flag.String("o", "rsrc_windows_amd64.syso", "output .syso file")
+	ico := flag.String("ico", "", "also write the icon as an .ico file (used by the installer)")
 	flag.Parse()
 
 	if *ver == "" {
@@ -54,6 +55,13 @@ func main() {
 	icon, err := winres.NewIconFromResizedImage(img, []int{256, 64, 48, 32, 24, 16})
 	if err != nil {
 		log.Fatalf("icon: %v", err)
+	}
+
+	if *ico != "" {
+		if err := writeICO(icon, *ico); err != nil {
+			log.Fatalf("write %s: %v", *ico, err)
+		}
+		log.Printf("wrote %s", *ico)
 	}
 
 	rs := &winres.ResourceSet{}
@@ -99,6 +107,18 @@ func main() {
 		log.Fatal(err)
 	}
 	log.Printf("wrote %s (version %s)", *out, *ver)
+}
+
+func writeICO(icon *winres.Icon, path string) error {
+	w, err := os.Create(path)
+	if err != nil {
+		return err
+	}
+	if err := icon.SaveICO(w); err != nil {
+		w.Close()
+		return err
+	}
+	return w.Close()
 }
 
 // numeric turns "0.4.0-dev+abc.12" into [0 4 0 0] for the binary version fields.
