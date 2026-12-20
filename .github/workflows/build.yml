@@ -126,7 +126,13 @@ jobs:
           Write-Host "App window: '$($p.MainWindowTitle)'"
           $v = Invoke-RestMethod http://127.0.0.1:8777/api/version
           Write-Host "Server: $($v | ConvertTo-Json -Compress)"
-          $wv = Get-Process msedgewebview2 -ErrorAction SilentlyContinue
+          # WebView2 starts its own processes a moment after the window appears; poll
+          # for up to ~15s rather than checking once (a single check raced start-up).
+          $wv = $null
+          for ($i = 0; $i -lt 30 -and -not $wv; $i++) {
+            $wv = Get-Process msedgewebview2 -ErrorAction SilentlyContinue
+            if (-not $wv) { Start-Sleep -Milliseconds 500 }
+          }
           if (-not $wv) { throw "WebView2 process not running" }
           Write-Host "WebView2 processes: $($wv.Count)"
           Start-Sleep -Seconds 4
