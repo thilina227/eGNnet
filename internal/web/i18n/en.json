@@ -562,5 +562,8 @@
   "restore_running": "Restoring… this can take a few minutes for a large backup.",
   "restore_done": "Restore complete: {n} households. Sign in with the username and password from the backup.",
   "recovery_key_reminder_title": "No recovery key yet.",
-  "recovery_key_reminder": "If you forget your password, eGNnet can only be opened again with a recovery key. Create one now and give it to your Divisional Secretariat or supervisor."
+  "recovery_key_reminder": "If you forget your password, eGNnet can only be opened again with a recovery key. Create one now and give it to your Divisional Secretariat or supervisor.",
+  "help": "Help",
+  "help_user_guide": "User guide",
+  "help_english_only": "English"
 }

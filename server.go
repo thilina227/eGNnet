@@ -52,6 +52,7 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("GET /api/districts", s.handleDistricts)
 	mux.HandleFunc("GET /api/ds-divisions", s.handleDSDivisions)
 	mux.HandleFunc("GET /api/gn-divisions", s.handleGNDivisions)
+	mux.HandleFunc("GET /help/user-guide", s.handleUserGuide) // help.go
 
 	// --- authenticated endpoints ---
 	mux.Handle("GET /api/lookups", s.auth(s.handleLookups))
