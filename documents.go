@@ -308,7 +308,8 @@ func (s *Server) handleDocDelete(w http.ResponseWriter, r *http.Request) {
 }
 
 // GET /api/document-requesters?q= — members of the active division matching a
-// name, NIC or household number, to link as the requester.
+// name, NIC or household number, to link as the requester. People who moved away
+// may still ask for a document, so only the deceased are left out.
 func (s *Server) handleDocRequesterSearch(w http.ResponseWriter, r *http.Request) {
 	divs := s.scopedDivisions(sessionFrom(r))
 	q := strings.TrimSpace(r.URL.Query().Get("q"))
@@ -322,7 +323,7 @@ func (s *Server) handleDocRequesterSearch(w http.ResponseWriter, r *http.Request
 		h.household_number, COALESCE(NULLIF(h.address,''), h.village) AS address,
 		COALESCE(NULLIF(m.mobile,''), h.phone_mobile, h.phone_home) AS phone
 		FROM member m JOIN household h ON h.id=m.household_id
-		WHERE m.deleted_at IS NULL AND h.deleted_at IS NULL AND h.gn_division_id IN (`+placeholders(len(divs))+`)
+		WHERE m.deleted_at IS NULL AND m.status<>'deceased' AND h.deleted_at IS NULL AND h.gn_division_id IN (`+placeholders(len(divs))+`)
 		AND (m.full_name_en LIKE ? OR m.full_name_si LIKE ? OR UPPER(m.nic) LIKE ? OR h.household_number=?)
 		ORDER BY m.full_name_en LIMIT 20`, args...)
 	if err != nil {

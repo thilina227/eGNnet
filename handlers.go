@@ -162,9 +162,9 @@ func (s *Server) handleStats(w http.ResponseWriter, r *http.Request) {
 	}
 	ph := placeholders(len(divs))
 	var households, members int
-	s.db.QueryRow(`SELECT COUNT(*) FROM household WHERE deleted_at IS NULL AND gn_division_id IN (`+ph+`)`, toAny(divs)...).Scan(&households)
+	s.db.QueryRow(`SELECT COUNT(*) FROM household h WHERE h.deleted_at IS NULL AND `+occupiedSQL+` AND h.gn_division_id IN (`+ph+`)`, toAny(divs)...).Scan(&households)
 	s.db.QueryRow(`SELECT COUNT(*) FROM member m JOIN household h ON h.id=m.household_id
-		WHERE m.deleted_at IS NULL AND h.deleted_at IS NULL AND h.gn_division_id IN (`+ph+`)`, toAny(divs)...).Scan(&members)
+		WHERE m.deleted_at IS NULL AND m.status='active' AND h.deleted_at IS NULL AND h.gn_division_id IN (`+ph+`)`, toAny(divs)...).Scan(&members)
 	writeJSON(w, 200, map[string]any{"households": households, "members": members, "divisions": len(divs)})
 }
 
@@ -180,7 +180,7 @@ func (s *Server) handleHouseholdList(w http.ResponseWriter, r *http.Request) {
 	division := r.URL.Query().Get("division")
 	village := strings.TrimSpace(r.URL.Query().Get("village"))
 
-	where := []string{"h.deleted_at IS NULL"}
+	where := []string{"h.deleted_at IS NULL", occupiedSQL}
 	args := []any{}
 	if division != "" {
 		where = append(where, "h.gn_division_id=?")
@@ -195,13 +195,13 @@ func (s *Server) handleHouseholdList(w http.ResponseWriter, r *http.Request) {
 	}
 	if q != "" {
 		where = append(where, `(h.head_name LIKE ? OR h.household_number LIKE ? OR EXISTS
-			(SELECT 1 FROM member sm WHERE sm.household_id=h.id AND sm.deleted_at IS NULL AND (sm.full_name_en LIKE ? OR sm.full_name_si LIKE ? OR sm.nic LIKE ?)))`)
+			(SELECT 1 FROM member sm WHERE sm.household_id=h.id AND sm.deleted_at IS NULL AND sm.status='active' AND (sm.full_name_en LIKE ? OR sm.full_name_si LIKE ? OR sm.nic LIKE ?)))`)
 		like := "%" + q + "%"
 		args = append(args, like, like, like, like, like)
 	}
 	sqlStr := `SELECT h.id, h.household_number, h.head_name, h.village, h.phone_mobile,
 		g.name_en AS division_name, g.gn_code, g.gn_no,
-		(SELECT COUNT(*) FROM member m WHERE m.household_id=h.id AND m.deleted_at IS NULL) AS member_count
+		(SELECT COUNT(*) FROM member m WHERE m.household_id=h.id AND m.deleted_at IS NULL AND m.status='active') AS member_count
 		FROM household h JOIN gn_division g ON g.id=h.gn_division_id
 		WHERE ` + strings.Join(where, " AND ") + ` ORDER BY h.updated_at DESC LIMIT 500`
 	rows, err := s.db.queryMaps(sqlStr, args...)
@@ -224,7 +224,7 @@ func (s *Server) handleHouseholdGet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	housing, _ := s.db.queryMaps(`SELECT * FROM housing WHERE household_id=? AND deleted_at IS NULL`, id)
-	members, _ := s.db.queryMaps(`SELECT * FROM member WHERE household_id=? AND deleted_at IS NULL ORDER BY serial_no, is_head DESC`, id)
+	members, _ := s.db.queryMaps(`SELECT * FROM member WHERE household_id=? AND deleted_at IS NULL AND status='active' ORDER BY serial_no, is_head DESC`, id)
 	welfare, _ := s.db.queryMaps(`SELECT we.*, p.name_en AS program_name FROM welfare_enrolment we
 		JOIN welfare_program p ON p.id=we.program_id WHERE we.household_id=? AND we.deleted_at IS NULL`, id)
 	var housingRow any
@@ -234,6 +234,7 @@ func (s *Server) handleHouseholdGet(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{
 		"household": hh[0], "housing": housingRow,
 		"members": orEmpty(members), "welfare": orEmpty(welfare),
+		"former_members": s.formerMembers(id),
 	})
 }
 

@@ -33,14 +33,13 @@ the national division list, the GN number table, the web UI and the language fil
 
 ## 2. Why this stack
 
-eGNnet replaces an older Java Swing + MySQL application that needed a JRE, a MySQL server and
-its password, and that broke when any of those were lost. The requirements for the rebuild were:
-deploy on an ordinary Windows PC with minimal dependencies, work offline, support Sinhala and
-Tamil, be reusable for any GN division, and be ready for a future central tier.
+The requirements that shaped the stack: deploy on an ordinary Windows PC with minimal
+dependencies and no separate database server, work offline, support Sinhala and Tamil, be
+reusable for any GN division, and be ready for a future central tier.
 
 | Decision | Reason | Alternatives considered |
 |---|---|---|
-| **Go, single binary** | Compiles to one self-contained exe for Windows and Linux from any host; no runtime to install; strong standard library (HTTP, JSON, zip, gzip, crypto). | Java (needs a JRE, the old problem), .NET (runtime or large self-contained bundle), Node/Electron (large, many dependencies), Python (packaging on Windows). |
+| **Go, single binary** | Compiles to one self-contained exe for Windows and Linux from any host; no runtime to install; strong standard library (HTTP, JSON, zip, gzip, crypto). | Java (needs a JRE), .NET (runtime or large self-contained bundle), Node/Electron (large, many dependencies), Python (packaging on Windows). |
 | **SQLite, pure-Go driver** | Zero-admin, one file, easy to back up; `modernc.org/sqlite` avoids CGO, so cross-compiling and the single-exe goal keep working. | MySQL/PostgreSQL (a server to install and secure), `mattn/go-sqlite3` (needs CGO and a C toolchain). |
 | **Local web UI** | HTML/CSS renders Sinhala and Tamil correctly with system fonts, is quick to build forms in, and is the same UI a future central portal can reuse. | Native GUI toolkits (weak complex-script support, more code). |
 | **WebView2 via `go-webview2`** | Gives a real app window (own icon, title bar, taskbar entry, no browser chrome) using the engine already in Windows 10/11, while staying pure Go. | Wails (its own CLI toolchain and build step), Electron (bundles Chromium, ~100 MB+), plain browser (browser chrome, officers close the wrong tab). |

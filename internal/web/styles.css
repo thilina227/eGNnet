@@ -223,3 +223,11 @@ table.kv th{width:14rem;text-transform:none;letter-spacing:0;font-size:.85rem}
 .key-box{display:flex;gap:2rem;flex-wrap:wrap;background:#f4f8f7;border:1px dashed var(--accent);border-radius:10px;padding:.9rem 1.1rem;margin:.6rem 0}
 .key-box code.key{font-size:1.25rem;letter-spacing:.08em;font-weight:700}
 .restore-banner{display:flex;align-items:center;justify-content:space-between;gap:1rem;background:#f4f8f7;border:1px solid #dfe8e5;border-radius:10px;padding:.7rem 1rem;margin:0 0 1rem}
+
+/* deaths and departures */
+.row-btns{text-align:right;white-space:nowrap}
+.badge-text{text-transform:none;font-size:.78rem}
+.exit-stats{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:.8rem;margin-bottom:1rem}
+.exit-stats .stat{padding:.8rem 1rem}
+.exit-stats .stat .n{font-size:1.6rem}
+.exit-stats .stat .l{text-transform:none;letter-spacing:0}

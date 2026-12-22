@@ -66,7 +66,7 @@ const ageSQL = `(CASE WHEN m.dob GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9
 	     - (strftime('%m-%d','now','localtime') < substr(m.dob,6,5))
 	ELSE m.age END)`
 
-const memberCountSQL = `(SELECT COUNT(*) FROM member mc WHERE mc.household_id=h.id AND mc.deleted_at IS NULL)`
+const memberCountSQL = `(SELECT COUNT(*) FROM member mc WHERE mc.household_id=h.id AND mc.deleted_at IS NULL AND mc.status='active')`
 
 var filterFields = []filterField{
 	// --- person level ---
@@ -317,7 +317,9 @@ func buildWhere(spec filterSpec, divs []string) (string, []any, error) {
 	args := toAny(divs)
 	people := spec.Target == "people"
 	if people {
-		where = append(where, "m.deleted_at IS NULL")
+		where = append(where, "m.deleted_at IS NULL", "m.status='active'")
+	} else {
+		where = append(where, occupiedSQL)
 	}
 	if q := strings.TrimSpace(spec.Q); q != "" {
 		like := "%" + q + "%"
@@ -326,7 +328,7 @@ func buildWhere(spec filterSpec, divs []string) (string, []any, error) {
 			args = append(args, like, like, like, like)
 		} else {
 			where = append(where, `(h.head_name LIKE ? OR h.household_number LIKE ? OR EXISTS
-				(SELECT 1 FROM member sm WHERE sm.household_id=h.id AND sm.deleted_at IS NULL AND (sm.full_name_en LIKE ? OR sm.full_name_si LIKE ? OR sm.nic LIKE ?)))`)
+				(SELECT 1 FROM member sm WHERE sm.household_id=h.id AND sm.deleted_at IS NULL AND sm.status='active' AND (sm.full_name_en LIKE ? OR sm.full_name_si LIKE ? OR sm.nic LIKE ?)))`)
 			args = append(args, like, like, like, like, like)
 		}
 	}
@@ -351,7 +353,7 @@ func buildWhere(spec filterSpec, divs []string) (string, []any, error) {
 		f, _ := fieldByKey(c.Field)
 		if !people && f.Level == "person" {
 			if spec.Match == "any" {
-				conds = append(conds, "EXISTS (SELECT 1 FROM member m WHERE m.household_id=h.id AND m.deleted_at IS NULL AND "+sqlc+")")
+				conds = append(conds, "EXISTS (SELECT 1 FROM member m WHERE m.household_id=h.id AND m.deleted_at IS NULL AND m.status='active' AND "+sqlc+")")
 				condArgs = append(condArgs, a...)
 			} else {
 				memberConds = append(memberConds, sqlc)
@@ -363,7 +365,7 @@ func buildWhere(spec filterSpec, divs []string) (string, []any, error) {
 		condArgs = append(condArgs, a...)
 	}
 	if len(memberConds) > 0 {
-		conds = append(conds, "EXISTS (SELECT 1 FROM member m WHERE m.household_id=h.id AND m.deleted_at IS NULL AND "+
+		conds = append(conds, "EXISTS (SELECT 1 FROM member m WHERE m.household_id=h.id AND m.deleted_at IS NULL AND m.status='active' AND "+
 			strings.Join(memberConds, " AND ")+")")
 		condArgs = append(condArgs, memberArgs...)
 	}
