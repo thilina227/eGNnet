@@ -73,7 +73,7 @@ docs/                    technical documentation
   Sinhala and Tamil.
 - **Features:** households with housing, members (photos, special categories, employment,
   pensions), welfare, land, assets and economy; criteria filter with CSV / printable export;
-  printable reports; document reports register; office inventory (stock and fixed assets); work
+  printable reports; deaths and departures register; document reports register; office inventory (stock and fixed assets); work
   diary; work transfers; multiple GN divisions per officer; officer handover; password change
   and recovery key; issue reporting; daily backups and restore; in-app updates.
 

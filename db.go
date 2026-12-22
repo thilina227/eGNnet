@@ -76,6 +76,8 @@ func (db *DB) migrate() error {
 	_, _ = db.Exec(`ALTER TABLE member ADD COLUMN employment_type TEXT`)
 	_, _ = db.Exec(`ALTER TABLE member ADD COLUMN pension_scheme TEXT`)
 	_, _ = db.Exec(`ALTER TABLE member ADD COLUMN pension_no TEXT`)
+	// deaths and departures (exits.go): everyone already recorded is a current resident
+	_, _ = db.Exec(`ALTER TABLE member ADD COLUMN status TEXT NOT NULL DEFAULT 'active'`)
 	// officer accounts: change password + one-time recovery key (officers.go)
 	_, _ = db.Exec(`ALTER TABLE app_user ADD COLUMN recovery_hash TEXT`)
 	_, _ = db.Exec(`ALTER TABLE app_user ADD COLUMN recovery_created_at TEXT`)

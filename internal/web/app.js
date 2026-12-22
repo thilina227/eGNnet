@@ -269,7 +269,7 @@ function renderLogin() {
 
 // ---------- app shell ----------
 function renderApp() {
-  const nav = [["dashboard", t("dashboard")], ["households", t("households")], ["inventory", t("inventory")], ["diary", t("diary")], ["transfers", t("transfers")], ["documents", t("document_reports")], ["settings", t("settings")]];
+  const nav = [["dashboard", t("dashboard")], ["households", t("households")], ["inventory", t("inventory")], ["diary", t("diary")], ["transfers", t("transfers")], ["exits", t("exits")], ["documents", t("document_reports")], ["settings", t("settings")]];
   root.innerHTML = `
   <header class="app-header"><div class="row">
     <div class="brand">${esc(t("app_short"))}<small>${esc(state.me.officer_name || t("app_title"))}</small></div>
@@ -354,6 +354,7 @@ function renderCurrent() {
   if (state.view.name === "inventory") return renderInventory();
   if (state.view.name === "diary") return renderDiary();
   if (state.view.name === "transfers") return renderTransfers();
+  if (state.view.name === "exits") return renderExits();
   if (state.view.name === "documents") return renderDocuments();
   if (state.view.name === "settings") return renderSettings();
 }
@@ -778,12 +779,13 @@ async function renderHousehold(id) {
   root.querySelector("#h_save").onclick = save;
   if (id) root.querySelector("#h_del").onclick = () => confirmDeleteHousehold(id, H, (hh.members || []).length);
 
-  renderMembers(id, hh.members || []);
+  renderMembers(id, hh);
   renderWelfare(id, hh.welfare || []);
   renderAssets(id);
 }
 
-function renderMembers(householdId, members) {
+function renderMembers(householdId, hh) {
+  const members = hh.members || [], former = hh.former_members || [];
   const card = document.getElementById("membersCard");
   if (!householdId) { card.innerHTML = `<p class="muted">${esc(t("members_in_household"))} — ${esc(t("save"))} ${esc(t("household_info")).toLowerCase()} first.</p>`; return; }
   card.innerHTML = `
@@ -798,13 +800,21 @@ function renderMembers(householdId, members) {
         <td>${esc(lookupName("gender", m.gender)) || "—"}</td>
         <td>${esc(lookupName("education_level", m.education_level)) || "—"}</td>
         <td>${esc(lookupName("employment_type", m.employment_type)) || "—"}${m.employment_type === "pensioner" && m.pension_no ? `<div class="muted">${esc(t("pension_no"))}: ${esc(m.pension_no)}</div>` : ""}</td>
-        <td style="text-align:right"><button class="btn sec sm" data-edit="${esc(m.id)}">${esc(t("edit"))}</button>
+        <td class="row-btns"><button class="btn sec sm" data-edit="${esc(m.id)}">${esc(t("edit"))}</button>
+          <button class="btn sec sm" data-exit="${esc(m.id)}">${esc(t("exit_record"))}</button>
           <button class="btn danger sm" data-del="${esc(m.id)}">${esc(t("delete"))}</button></td></tr>`).join("")
-      : `<tr><td colspan="8" class="empty">—</td></tr>`}</tbody></table>`;
+      : `<tr><td colspan="8" class="empty">${former.length ? esc(t("household_vacated")) : "—"}</td></tr>`}</tbody></table>
+    ${former.length ? `<div class="section-sub"><h3>${esc(t("former_members"))} (${former.length})</h3></div>
+    <table id="formerMembers"><thead><tr><th>${esc(t("full_name"))}</th><th>${esc(t("nic"))}</th><th>${esc(t("exit_reason"))}</th><th>${esc(t("date"))}</th><th></th></tr></thead>
+    <tbody>${former.map(x => `<tr><td>${esc(x.full_name_en || x.full_name_si) || "—"}</td><td>${esc(x.nic) || "—"}</td>
+        <td>${exitReasonHTML(x)}</td><td>${esc(x.exit_date)}</td><td class="row-btns">${exitButtonsHTML(x)}</td></tr>`).join("")}</tbody></table>` : ""}`;
+  wireExitButtons(card, former, () => reloadHousehold(householdId));
+  card.querySelectorAll("[data-exit]").forEach(b => b.onclick = () =>
+    exitModal(members.find(m => m.id === b.dataset.exit), { members, headName: (hh.household || {}).head_name }, () => { state.view = { name: "household", id: householdId }; renderCurrent(); }));
   card.querySelector("#addMember").onclick = () => memberModal(householdId, null);
   card.querySelectorAll("[data-edit]").forEach(b => b.onclick = () => memberModal(householdId, members.find(m => m.id === b.dataset.edit)));
   card.querySelectorAll("[data-del]").forEach(b => b.onclick = async () => {
-    if (!confirm(t("confirm_delete"))) return;
+    if (!confirm(t("confirm_delete_member"))) return;
     await api("DELETE", "/api/members/" + b.dataset.del); reloadHousehold(householdId);
   });
 }
@@ -937,7 +947,7 @@ async function renderWelfare(householdId, welfare) {
 
 async function reloadHousehold(id) {
   const hh = await api("GET", "/api/households/" + id);
-  renderMembers(id, hh.members || []);
+  renderMembers(id, hh);
   renderWelfare(id, hh.welfare || []);
   renderAssets(id);
 }
@@ -2161,6 +2171,189 @@ function transferModal(x) {
       bg.remove(); loadTransfers(document.getElementById("view")); toast(t("saved"));
     } catch (e) { toast(e.message); }
   };
+}
+
+// ---------- deaths and departures ----------
+// exits.go. A person who died or left stays on record but is no longer a
+// current resident; this register lists them for a period, with totals.
+const exitFilter = { period: "year", reason: "", from: "", to: "", q: "" };
+const EXIT_PERIODS = ["month", "last_month", "year", "last_year", "all", "custom"];
+
+function isoDate(d) { return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; }
+
+// fills from/to for a named period ("custom" keeps the dates as typed)
+function applyExitPeriod() {
+  const n = new Date(), y = n.getFullYear(), m = n.getMonth();
+  const range = {
+    month: [new Date(y, m, 1), new Date(y, m + 1, 0)], last_month: [new Date(y, m - 1, 1), new Date(y, m, 0)],
+    year: [new Date(y, 0, 1), new Date(y, 11, 31)], last_year: [new Date(y - 1, 0, 1), new Date(y - 1, 11, 31)],
+  }[exitFilter.period];
+  if (range) [exitFilter.from, exitFilter.to] = range.map(isoDate);
+  else if (exitFilter.period === "all") exitFilter.from = exitFilter.to = "";
+}
+
+function exitReasonHTML(x) {
+  const extra = [x.reason_other, x.destination && `${t("exit_destination")}: ${x.destination}`, x.reference_no && `${t(x.reason === "deceased" ? "exit_reference_death" : "exit_reference")}: ${x.reference_no}`, x.note].filter(Boolean);
+  return `<span class="badge badge-${x.reason === "deceased" ? "error" : "warn"} badge-text">${esc(lookupName("exit_reason", x.reason))}</span>` +
+    (extra.length ? `<div class="muted">${extra.map(esc).join(" · ")}</div>` : "");
+}
+function exitButtonsHTML(x) {
+  return `${x.reason !== "deceased" && !x.return_date ? `<button class="btn sec sm" data-xret="${esc(x.exit_id)}">${esc(t("exit_return"))}</button>` : ""}
+    <button class="btn sec sm" data-xedit="${esc(x.exit_id)}">${esc(t("edit"))}</button>
+    <button class="btn danger sm" data-xundo="${esc(x.exit_id)}">${esc(t("exit_undo"))}</button>`;
+}
+function wireExitButtons(scope, rows, onDone) {
+  const row = id => rows.find(x => x.exit_id === id);
+  scope.querySelectorAll("[data-xedit]").forEach(b => b.onclick = () => exitModal(row(b.dataset.xedit), null, onDone));
+  scope.querySelectorAll("[data-xret]").forEach(b => b.onclick = () => exitReturnModal(row(b.dataset.xret), onDone));
+  scope.querySelectorAll("[data-xundo]").forEach(b => b.onclick = async () => {
+    if (!confirm(t("exit_undo_confirm"))) return;
+    try { await api("DELETE", "/api/exits/" + b.dataset.xundo); toast(t("saved")); onDone(); } catch (e) { toast(e.message); }
+  });
+}
+
+// exitModal records that person p died or left, or edits the entry when p
+// already has one (p.exit_id). household = { members, headName } is only given
+// for a new entry: it offers the others who left too and a new head.
+function exitModal(p, household, onDone) {
+  const isNew = !p.exit_id;
+  const name = m => m.full_name_en || m.full_name_si || "—";
+  const others = isNew ? household.members.filter(m => m.id !== p.id) : [];
+  const isHead = m => m.relationship_to_head === "head" || Number(m.is_head) === 1 || (household.headName && name(m) === household.headName);
+  const bg = modalShell(`<h2>${esc(t(isNew ? "exit_title" : "exit_title_edit"))}</h2>
+    <p style="margin:-.5rem 0 .6rem"><strong>${esc(name(p))}</strong>${p.nic ? ` <span class="muted">· ${esc(p.nic)}</span>` : ""}</p>
+    ${isNew ? `<p class="muted">${esc(t("exit_explain"))}</p>` : ""}
+    <div id="x_err"></div>
+    <div class="grid g2">
+      <div class="field"><label>${esc(t("exit_reason"))} *</label><select id="x_reason">${options("exit_reason", p.reason, true)}</select></div>
+      <div class="field"><label><span id="x_date_l"></span> *</label><input id="x_date" type="date" max="${isoDate(new Date())}" value="${esc(p.exit_date)}"></div>
+      <div class="field" id="x_other_w" style="grid-column:1/-1"><label>${esc(t("exit_reason_other"))} *</label><input id="x_other" value="${esc(p.reason_other)}"></div>
+      <div class="field" id="x_dest_w"><label>${esc(t("exit_destination"))}</label><input id="x_dest" value="${esc(p.destination)}"></div>
+      <div class="field"><label id="x_ref_l"></label><input id="x_ref" value="${esc(p.reference_no)}"></div>
+      <div class="field" style="grid-column:1/-1"><label>${esc(t("note"))}</label><input id="x_note" value="${esc(p.note)}"></div>
+    </div>
+    ${others.length ? `<div id="x_also_w"><label>${esc(t("exit_also"))}</label>
+      <div class="flag-row" id="x_also">${others.map(m => `<label><input type="checkbox" value="${esc(m.id)}"> ${esc(name(m))}</label>`).join("")}</div></div>
+    <div class="field" id="x_head_w" style="margin-top:.8rem"><label>${esc(t("exit_new_head"))}</label><select id="x_head"></select>
+      <div class="muted">${esc(t("exit_new_head_hint"))}</div></div>` : ""}
+    <div class="row-actions"><button class="btn sec" id="x_cancel">${esc(t("cancel"))}</button><button class="btn" id="x_save">${esc(t("save"))}</button></div>`);
+  const $ = s => bg.querySelector(s);
+  const close = () => bg.remove();
+  $("#x_cancel").onclick = close;
+  bg.onclick = e => { if (e.target === bg) close(); };
+
+  const also = () => $("#x_also") && $("#x_reason").value !== "deceased" ? Array.from($("#x_also").querySelectorAll("input:checked")).map(c => c.value) : [];
+  const sync = () => {
+    const r = $("#x_reason").value, dead = r === "deceased";
+    $("#x_date_l").textContent = t(dead ? "exit_date_death" : r ? "exit_date_left" : "exit_date");
+    $("#x_ref_l").textContent = t(dead ? "exit_reference_death" : "exit_reference");
+    $("#x_other_w").style.display = r === "other" ? "" : "none";
+    $("#x_dest_w").style.display = dead || r === "missing" ? "none" : "";
+    if (!others.length) return;
+    $("#x_also_w").style.display = r && !dead ? "" : "none";
+    const leaving = also(), staying = others.filter(m => !leaving.includes(m.id));
+    const headLeaves = isHead(p) || others.some(m => leaving.includes(m.id) && isHead(m));
+    const cur = $("#x_head").value;
+    $("#x_head").innerHTML = `<option value="">${esc(t("none_selected"))}</option>` + staying.map(m => `<option value="${esc(m.id)}" ${m.id === cur ? "selected" : ""}>${esc(name(m))}</option>`).join("");
+    $("#x_head_w").style.display = headLeaves && staying.length ? "" : "none";
+    if (!headLeaves) $("#x_head").value = "";
+  };
+  $("#x_reason").onchange = () => { showErr($("#x_err"), ""); sync(); };
+  if ($("#x_also")) $("#x_also").onchange = sync;
+  sync();
+
+  $("#x_save").onclick = async () => {
+    const q = s => $(s).value.trim();
+    const body = { reason: q("#x_reason"), exit_date: q("#x_date"), reason_other: q("#x_other"), reference_no: q("#x_ref"), note: q("#x_note"),
+      destination: $("#x_dest_w").style.display === "none" ? "" : q("#x_dest") };
+    if (!body.reason) return showErr($("#x_err"), t("exit_need_reason"));
+    if (body.reason === "other" && !body.reason_other) return showErr($("#x_err"), t("exit_reason_other"));
+    if (!body.exit_date) return showErr($("#x_err"), t("exit_need_date"));
+    if (others.length) { body.also_members = also(); body.new_head_id = $("#x_head").value; }
+    $("#x_save").disabled = true;
+    try {
+      if (isNew) await api("POST", "/api/members/" + p.id + "/exit", body);
+      else await api("PUT", "/api/exits/" + p.exit_id, body);
+      close(); toast(t(isNew ? "exit_saved" : "saved")); onDone();
+    } catch (e) { $("#x_save").disabled = false; showErr($("#x_err"), e.message); }
+  };
+}
+
+function exitReturnModal(x, onDone) {
+  const now = isoDate(new Date());
+  const bg = modalShell(`<h2>${esc(t("exit_return"))}</h2>
+    <p style="margin:-.5rem 0 .6rem"><strong>${esc(x.full_name_en || x.full_name_si || "—")}</strong></p>
+    <p class="muted">${esc(t("exit_return_help"))}</p><div id="xr_err"></div>
+    <div class="field"><label>${esc(t("exit_return_date"))} *</label><input id="xr_date" type="date" min="${esc(x.exit_date)}" max="${now}" value="${now}"></div>
+    <div class="row-actions"><button class="btn sec" id="xr_cancel">${esc(t("cancel"))}</button><button class="btn" id="xr_save">${esc(t("save"))}</button></div>`);
+  bg.querySelector("#xr_cancel").onclick = () => bg.remove();
+  bg.onclick = e => { if (e.target === bg) bg.remove(); };
+  bg.querySelector("#xr_save").onclick = async () => {
+    try {
+      await api("POST", "/api/exits/" + x.exit_id + "/return", { return_date: bg.querySelector("#xr_date").value });
+      bg.remove(); toast(t("saved")); onDone();
+    } catch (e) { showErr(bg.querySelector("#xr_err"), e.message); }
+  };
+}
+
+function renderExits() {
+  const view = document.getElementById("view");
+  applyExitPeriod();
+  view.innerHTML = `
+    <div class="card">
+      <div class="section-sub"><h2>${esc(t("exits"))}</h2>
+        <div><a class="btn sec sm" id="ex_csv">${esc(t("export_csv"))}</a>
+        <a class="btn sec sm" id="ex_print" target="_blank" rel="noopener">${esc(t("print_register"))}</a></div></div>
+      <p class="muted" style="margin-top:-.4rem">${esc(t("exits_help"))}</p>
+      <div class="toolbar">
+        <div class="field"><label>${esc(t("exit_period"))}</label><select id="ex_period">${EXIT_PERIODS.map(p => `<option value="${p}">${esc(t("period_" + p))}</option>`).join("")}</select></div>
+        <div class="field"><label>${esc(t("from_date"))}</label><input id="ex_from" type="date"></div>
+        <div class="field"><label>${esc(t("to_date"))}</label><input id="ex_to" type="date"></div>
+        <div class="field"><label>${esc(t("exit_reason"))}</label><select id="ex_reason">
+          <option value="">${esc(t("all"))}</option>${options("exit_reason", exitFilter.reason, false)}</select></div>
+        <div class="field grow"><label>${esc(t("search"))}</label><input id="ex_q" value="${esc(exitFilter.q)}" placeholder="${esc(t("search_ph"))}"></div>
+      </div>
+      <div id="exitList"></div>
+    </div>`;
+  const $ = s => view.querySelector(s);
+  const reload = () => {
+    $("#ex_period").value = exitFilter.period; $("#ex_from").value = exitFilter.from; $("#ex_to").value = exitFilter.to;
+    loadExits(view);
+  };
+  $("#ex_period").onchange = e => { exitFilter.period = e.target.value; applyExitPeriod(); reload(); };
+  for (const k of ["from", "to"]) $("#ex_" + k).onchange = e => { exitFilter[k] = e.target.value; exitFilter.period = "custom"; reload(); };
+  $("#ex_reason").onchange = e => { exitFilter.reason = e.target.value; reload(); };
+  let deb;
+  $("#ex_q").oninput = e => { exitFilter.q = e.target.value; clearTimeout(deb); deb = setTimeout(() => loadExits(view), 250); };
+  reload();
+}
+
+async function loadExits(view) {
+  const el = view.querySelector("#exitList");
+  if (!el) return;
+  const qs = new URLSearchParams();
+  for (const k of ["reason", "from", "to", "q"]) if (exitFilter[k]) qs.set(k, exitFilter[k]);
+  const out = new URLSearchParams(qs); out.set("lang", state.lang);
+  view.querySelector("#ex_csv").href = "/export/exits.csv?" + out;
+  view.querySelector("#ex_print").href = "/report/exits?" + out;
+  let res;
+  try { res = await api("GET", "/api/exits?" + qs); } catch (e) { el.innerHTML = `<div class="err">${esc(e.message)}</div>`; return; }
+  if (!res.rows.length) { el.innerHTML = `<div class="empty">${esc(t("exit_none"))}</div>`; return; }
+  const sex = c => `${lookupName("gender", "male")}: ${c.male} · ${lookupName("gender", "female")}: ${c.female}`;
+  el.innerHTML = `<div class="exit-stats">${res.summary.map(c => `<div class="stat"><div class="n">${c.total}</div>
+      <div class="l">${esc(c.reason ? lookupName("exit_reason", c.reason) : t("total"))}</div><div class="muted">${esc(sex(c))}</div></div>`).join("")}</div>
+    ${res.total > res.rows.length ? `<p class="muted">${esc(t("showing_first").replace("{n}", res.rows.length).replace("{total}", res.total))}</p>` : ""}
+    <div class="table-wrap"><table><thead><tr><th>${esc(t("date"))}</th><th>${esc(t("full_name"))}</th><th>${esc(t("exit_age"))}</th>
+      <th>${esc(t("exit_reason"))}</th><th>${esc(t("household_number"))}</th><th></th></tr></thead>
+    <tbody>${res.rows.map(x => `<tr>
+        <td style="white-space:nowrap">${esc(x.exit_date)}</td>
+        <td><strong>${esc(x.full_name_en || x.full_name_si) || "—"}</strong>${x.nic ? `<div class="muted">${esc(t("nic"))}: ${esc(x.nic)}</div>` : ""}</td>
+        <td>${x.age != null ? esc(x.age) : "—"}</td>
+        <td>${exitReasonHTML(x)}${x.return_date ? `<div class="muted">↩ ${esc(t("exit_return"))}: ${esc(x.return_date)}</div>` : ""}</td>
+        <td><a href="#" data-hh="${esc(x.household_id)}" title="${esc(t("exit_open_household"))}">${esc(x.household_number || t("exit_open_household"))}</a></td>
+        <td class="row-btns">${exitButtonsHTML(x)}</td></tr>`).join("")}</tbody></table></div>`;
+  wireExitButtons(el, res.rows, () => loadExits(view));
+  el.querySelectorAll("[data-hh]").forEach(a => a.onclick = e => { e.preventDefault(); state.view = { name: "household", id: a.dataset.hh }; renderCurrent(); });
 }
 
 // ---------- document reports ----------

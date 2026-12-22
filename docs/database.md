@@ -151,6 +151,7 @@ erDiagram
   WELFARE_PROGRAM ||--o{ WELFARE_ENROLMENT : covers
   MEMBER |o--o{ WELFARE_ENROLMENT : for_member
   MEMBER ||--o{ MEMBER_FLAG : tagged
+  MEMBER ||--o{ MEMBER_EXIT : "died or left"
   MEMBER |o--o{ HOUSEHOLD_EVENT : about
   HOUSEHOLD { text id PK
     text gn_division_id FK
@@ -212,7 +213,12 @@ erDiagram
 
 - Special categories (pregnant, lactating, disabled, chronically ill, elderly, abroad) are
   `member_flag` rows, so a member can have several.
-- Births and deaths are `household_event` rows.
+- A person who dies or stops being a resident gets a `member_exit` row (reason, date, details) and
+  `member.status` changes from `active` to that reason. Every list, count, export and report of
+  current residents filters on `status = 'active'`; a household whose members have all died or left
+  is left out too (`occupiedSQL` in `exits.go`). Moving back sets `return_date` and makes the person
+  `active` again, so each departure still counts in its own period. Undo soft-deletes the row.
+- `household_event` (birth or death noted on the paper form) is not used by the app yet.
 - Welfare schemes are data, not code: `welfare_program` lists them (Aswesuma, elderly,
   disability and kidney-patient allowances are seeded) and `welfare_enrolment` links a household,
   optionally one member, to a programme with the scheme's own reference number. Bank account
@@ -697,6 +703,26 @@ Special category of a member (pregnant, lactating, disabled, chronically ill, el
 | `created_at` | TEXT | NOT NULL |  |
 | `updated_at` | TEXT | NOT NULL |  |
 | `deleted_at` | TEXT |  |  |
+
+#### `member_exit`
+
+A death or departure: one row each time a person dies or stops being a resident of the division.
+
+| Column | Type | Constraints | Notes |
+|---|---|---|---|
+| `id` | TEXT | PK |  |
+| `member_id` | TEXT | FK → member.id, NOT NULL |  |
+| `reason` | TEXT | NOT NULL | lookup: exit_reason |
+| `reason_other` | TEXT |  | description when reason = other |
+| `exit_date` | TEXT | NOT NULL | date of death / departure |
+| `destination` | TEXT |  | where the person moved to |
+| `reference_no` | TEXT |  | death certificate / transfer letter no. |
+| `note` | TEXT |  |  |
+| `return_date` | TEXT |  | set when the person moved back |
+| `user_id` | TEXT |  |  |
+| `created_at` | TEXT | NOT NULL |  |
+| `updated_at` | TEXT | NOT NULL |  |
+| `deleted_at` | TEXT |  | entry undone (made by mistake) |
 
 #### `household_event`
 
@@ -1248,6 +1274,7 @@ Codes stored in the columns above. Labels in English, Sinhala and Tamil are in `
 | `employment_type` | 14 | government, semi_government, private, self_employed, business, agriculture, daily_wage, foreign, pensioner, unemployed, student, household_duties, unable, other |
 | `equipment_type` | 8 | water_motor, electric_cutter, gas_welding, carpentry, oil_press, welding_plant, grass_cutter, other |
 | `ethnicity` | 7 | sinhala, sl_tamil, ind_tamil, moor, malay, burgher, other |
+| `exit_reason` | 6 | deceased, moved_out, moved_abroad, institution, missing, other |
 | `expense_category` | 5 | food, loans_savings, education, health, other |
 | `floor_type` | 6 | cement, tile, terrazzo, concrete, cow_dung, other |
 | `garbage_disposal` | 5 | pit, burning, compost, council, other |
@@ -1315,6 +1342,8 @@ Codes stored in the columns above. Labels in English, Sinhala and Tamil are in `
 | `member` | `ix_member_household` | household_id | |
 | `member` | `ix_member_name` | full_name_en | |
 | `member` | `ix_member_nic` | nic | |
+| `member_exit` | `ix_member_exit_date` | exit_date | |
+| `member_exit` | `ix_member_exit_member` | member_id | |
 | `member_flag` | `ix_member_flag_member` | member_id | |
 | `monthly_expense` | `ix_expense_household` | household_id | |
 | `officer_assignment` | `ix_assign_division` | gn_division_id, is_current | |

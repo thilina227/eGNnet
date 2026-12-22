@@ -193,7 +193,7 @@ func (s *Server) handleHouseholdReport(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Members
-	members, _ := s.db.queryMaps(`SELECT * FROM member WHERE household_id=? AND deleted_at IS NULL ORDER BY serial_no, is_head DESC`, id)
+	members, _ := s.db.queryMaps(`SELECT * FROM member WHERE household_id=? AND deleted_at IS NULL AND status='active' ORDER BY serial_no, is_head DESC`, id)
 	fmt.Fprintf(&b, `<h2>%s (%d)</h2>`, tr("members_in_household"), len(members))
 	if len(members) > 0 {
 		fmt.Fprintf(&b, `<table><thead><tr><th>%s</th><th>%s</th><th>%s</th><th>%s</th><th>%s</th><th>%s</th><th>%s</th></tr></thead><tbody>`,
@@ -296,9 +296,9 @@ func (s *Server) handleDivisionReport(w http.ResponseWriter, r *http.Request) {
 	}
 	D := drow[0]
 	var hhCount, memCount int
-	s.db.QueryRow(`SELECT COUNT(*) FROM household WHERE gn_division_id=? AND deleted_at IS NULL`, id).Scan(&hhCount)
+	s.db.QueryRow(`SELECT COUNT(*) FROM household h WHERE h.gn_division_id=? AND h.deleted_at IS NULL AND `+occupiedSQL, id).Scan(&hhCount)
 	s.db.QueryRow(`SELECT COUNT(*) FROM member m JOIN household h ON h.id=m.household_id
-		WHERE h.gn_division_id=? AND h.deleted_at IS NULL AND m.deleted_at IS NULL`, id).Scan(&memCount)
+		WHERE h.gn_division_id=? AND h.deleted_at IS NULL AND m.deleted_at IS NULL AND m.status='active'`, id).Scan(&memCount)
 
 	var b strings.Builder
 	divName := gnLabel(D["gn_no"], D["name_"+lang], D["name_en"])
@@ -307,8 +307,8 @@ func (s *Server) handleDivisionReport(w http.ResponseWriter, r *http.Request) {
 		html.EscapeString(tr("households")), hhCount, html.EscapeString(tr("members")), memCount)
 
 	hhs, _ := s.db.queryMaps(`SELECT h.household_number, h.head_name, h.village,
-		(SELECT COUNT(*) FROM member m WHERE m.household_id=h.id AND m.deleted_at IS NULL) AS mc
-		FROM household h WHERE h.gn_division_id=? AND h.deleted_at IS NULL ORDER BY h.household_number LIMIT 2000`, id)
+		(SELECT COUNT(*) FROM member m WHERE m.household_id=h.id AND m.deleted_at IS NULL AND m.status='active') AS mc
+		FROM household h WHERE h.gn_division_id=? AND h.deleted_at IS NULL AND `+occupiedSQL+` ORDER BY h.household_number LIMIT 2000`, id)
 	fmt.Fprintf(&b, `<h2>%s (%d)</h2>`, tr("households"), len(hhs))
 	if len(hhs) > 0 {
 		fmt.Fprintf(&b, `<table><thead><tr><th>%s</th><th>%s</th><th>%s</th><th>%s</th></tr></thead><tbody>`,
