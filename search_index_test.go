@@ -24,7 +24,7 @@ func TestSearchQueriesUseIndexes(t *testing.T) {
 	divs := []string{"gn_x"}
 	// A full scan or a per-query automatic index on anything but the outer
 	// household loop means a missing index.
-	bad := regexp.MustCompile(`^(SCAN (?:m|x|sm|member|member_flag|income_source|vehicle|welfare_enrolment)\b|.*AUTOMATIC)`)
+	bad := regexp.MustCompile(`^(SCAN (?:m|x|sm|om|mc|member|member_flag|income_source|vehicle|welfare_enrolment)\b|.*AUTOMATIC)`)
 
 	check := func(name string, spec filterSpec) {
 		t.Helper()

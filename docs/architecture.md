@@ -147,6 +147,7 @@ functional module lives in its own file:
 | `mydivisions.go` | Add/end an officer's division assignments, edit a division's GN number |
 | `filter.go` | Criteria filter engine, saved filters, CSV export and printable filter report |
 | `reports.go` | Printable household and division reports (server-rendered HTML) |
+| `exits.go` | Deaths and departures: record / edit / undo / moved back, register for a period with totals, CSV and printout |
 | `documents.go` | Document reports register, pictures, requester search, printable register |
 | `inventory.go`, `inventory_assets.go` | Office inventory: consumable stock movements; fixed-asset units and their history |
 | `diary.go` | Work diary entries |

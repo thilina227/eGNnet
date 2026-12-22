@@ -209,6 +209,7 @@ CREATE TABLE IF NOT EXISTS member (
   mobile         TEXT,
   email          TEXT,
   photo_path     TEXT,
+  status         TEXT NOT NULL DEFAULT 'active', -- active | the exit_reason they died or left for
   created_at     TEXT NOT NULL,
   updated_at     TEXT NOT NULL,
   deleted_at     TEXT
@@ -225,6 +226,26 @@ CREATE TABLE IF NOT EXISTS member_flag (
   updated_at TEXT NOT NULL,
   deleted_at TEXT
 );
+
+-- Deaths and departures: one row each time a person dies or stops being a
+-- resident of the division. member.status follows the open (not returned) row.
+CREATE TABLE IF NOT EXISTS member_exit (
+  id           TEXT PRIMARY KEY,
+  member_id    TEXT NOT NULL REFERENCES member(id),
+  reason       TEXT NOT NULL,       -- lookup: exit_reason
+  reason_other TEXT,                -- description when reason = other
+  exit_date    TEXT NOT NULL,       -- date of death / departure
+  destination  TEXT,                -- where the person moved to
+  reference_no TEXT,                -- death certificate / transfer letter no.
+  note         TEXT,
+  return_date  TEXT,                -- set when the person moved back
+  user_id      TEXT,
+  created_at   TEXT NOT NULL,
+  updated_at   TEXT NOT NULL,
+  deleted_at   TEXT                 -- entry undone (made by mistake)
+);
+CREATE INDEX IF NOT EXISTS ix_member_exit_member ON member_exit(member_id);
+CREATE INDEX IF NOT EXISTS ix_member_exit_date ON member_exit(exit_date);
 
 CREATE TABLE IF NOT EXISTS household_event (
   id           TEXT PRIMARY KEY,

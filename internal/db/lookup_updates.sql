@@ -54,3 +54,11 @@ INSERT OR IGNORE INTO lookup_option(id,category,code,name_en,name_si,name_ta,sor
 INSERT OR IGNORE INTO lookup_option(id,category,code,name_en,name_si,name_ta,sort_order) VALUES('document_type:timber_permit','document_type','timber_permit','Tree felling / timber transport recommendation','ගස් කැපීමේ / දැව ප්‍රවාහන නිර්දේශය','மரம் வெட்டுதல் / மரப் போக்குவரத்துப் பரிந்துரை',6);
 INSERT OR IGNORE INTO lookup_option(id,category,code,name_en,name_si,name_ta,sort_order) VALUES('document_type:birth_death_report','document_type','birth_death_report','Late birth / death registration report','ප්‍රමාද උප්පැන්න / මරණ ලියාපදිංචි වාර්තාව','தாமதப் பிறப்பு / இறப்புப் பதிவு அறிக்கை',7);
 INSERT OR IGNORE INTO lookup_option(id,category,code,name_en,name_si,name_ta,sort_order) VALUES('document_type:other','document_type','other','Other','වෙනත්','வேறு',8);
+
+-- 2026-12: why a person is no longer a resident (deaths and departures).
+INSERT OR IGNORE INTO lookup_option(id,category,code,name_en,name_si,name_ta,sort_order) VALUES('exit_reason:deceased','exit_reason','deceased','Deceased','මියගොස් ඇත','இறந்துவிட்டார்',0);
+INSERT OR IGNORE INTO lookup_option(id,category,code,name_en,name_si,name_ta,sort_order) VALUES('exit_reason:moved_out','exit_reason','moved_out','Moved out of the GN division','වසමෙන් පිටතට පදිංචිය වෙනස් කළ','கிராம அலுவலர் பிரிவை விட்டு வெளியேறினார்',1);
+INSERT OR IGNORE INTO lookup_option(id,category,code,name_en,name_si,name_ta,sort_order) VALUES('exit_reason:moved_abroad','exit_reason','moved_abroad','Moved abroad permanently','ස්ථිරව විදේශගත වූ','நிரந்தரமாக வெளிநாடு சென்றார்',2);
+INSERT OR IGNORE INTO lookup_option(id,category,code,name_en,name_si,name_ta,sort_order) VALUES('exit_reason:institution','exit_reason','institution','Moved to a care home or other institution','රැකවරණ නිවාසයකට හෝ වෙනත් ආයතනයකට ගිය','பராமரிப்பு இல்லம் அல்லது வேறு நிறுவனத்திற்குச் சென்றார்',3);
+INSERT OR IGNORE INTO lookup_option(id,category,code,name_en,name_si,name_ta,sort_order) VALUES('exit_reason:missing','exit_reason','missing','Missing person','අතුරුදහන් වූ','காணாமல் போனவர்',4);
+INSERT OR IGNORE INTO lookup_option(id,category,code,name_en,name_si,name_ta,sort_order) VALUES('exit_reason:other','exit_reason','other','Other reason','වෙනත් හේතුවක්','வேறு காரணம்',5);
