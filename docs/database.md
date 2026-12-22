@@ -274,8 +274,7 @@ erDiagram
 All 13 collections are edited through one generic API (`assets.go`):
 `POST /api/households/{id}/assets/{collection}`, `PUT/DELETE /api/assets/{collection}/{id}`,
 with a per-collection column whitelist. `household_finance` is one row per household
-(`PUT /api/households/{id}/finance`). Land and vehicles belong to the household, not to a person
-(the old Java app attached them to a person).
+(`PUT /api/households/{id}/finance`). Land and vehicles belong to the household, not to a person.
 
 ### 3.5 Office registers
 
