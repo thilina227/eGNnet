@@ -687,6 +687,7 @@ A person in the household: names (EN/SI), relationship, identity (NIC, passport)
 | `mobile` | TEXT |  |  |
 | `email` | TEXT |  |  |
 | `photo_path` | TEXT |  |  |
+| `status` | TEXT | NOT NULL, default 'active' | active \| the exit_reason they died or left for |
 | `created_at` | TEXT | NOT NULL |  |
 | `updated_at` | TEXT | NOT NULL |  |
 | `deleted_at` | TEXT |  |  |
